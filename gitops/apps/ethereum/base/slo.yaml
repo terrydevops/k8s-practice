@@ -7,9 +7,10 @@
 # - Staking SLI. eth-practice used lighthouse's beacon_participation_* metrics
 #   (chain-wide). There is no lighthouse here, and teku's
 #   beacon_previous_epoch_participation_weight reads 0 in this setup. The SLI
-#   is now from the validator client itself: of our attestations expected in
-#   the last epoch, how many voted the correct target. That is our
-#   validators' own effectiveness, which is what a staking operator sells.
+#   now comes from teku's validator performance tracker, which follows the
+#   validators it serves duties to: of their attestations expected in the
+#   last epoch, how many voted the correct target. That is our validators'
+#   own effectiveness, which is what a staking operator sells.
 # - Engine API SLO covers the one pair that runs here (teku -> besu).
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
@@ -25,9 +26,9 @@ spec:
       rules:
         - record: slo:staking_participation:ratio
           expr: >
-            sum(validator_performance_correct_target_count{job="prysm-validator"})
+            sum(validator_performance_correct_target_count{job="teku"})
             /
-            clamp_min(sum(validator_performance_expected_attestations{job="prysm-validator"}), 1)
+            clamp_min(sum(validator_performance_expected_attestations{job="teku"}), 1)
         - record: slo:staking_participation:ratio_avg5m
           expr: avg_over_time(slo:staking_participation:ratio[5m])
         - record: slo:staking_participation:ratio_avg30m
