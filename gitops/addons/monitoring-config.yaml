@@ -1,0 +1,23 @@
+# Platform-owned monitoring config that is not part of the chart: scraping
+# ArgoCD itself, and alerts on its applications.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: monitoring-config
+  namespace: argocd
+spec:
+  project: platform
+  source:
+    repoURL: git://k8s-practice-git/k8s-practice.git
+    targetRevision: main
+    path: gitops/platform/monitoring-config
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: ["ServerSideApply=true"]
+    # its CRDs come with kube-prometheus-stack; retry until they exist
+    retry:
+      limit: 20
+      backoff: { duration: 15s, factor: 2, maxDuration: 3m }

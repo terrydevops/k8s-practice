@@ -1,0 +1,133 @@
+# Scrape config owned by the app, next to the app. The job label is set to
+# the client name (besu, teku, prysm-validator), so the alert rules and
+# dashboards from eth-practice work unchanged.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: node
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  selector:
+    matchLabels: { app.kubernetes.io/name: node }
+  endpoints:
+    - port: el-metrics
+      interval: 15s
+      relabelings:
+        - { targetLabel: job, replacement: besu }
+    - port: cl-metrics
+      interval: 15s
+      relabelings:
+        - { targetLabel: job, replacement: teku }
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: validator
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  selector:
+    matchLabels: { app.kubernetes.io/name: validator }
+  endpoints:
+    - port: vc-metrics
+      interval: 15s
+      relabelings:
+        - { targetLabel: job, replacement: prysm-validator }
+---
+# Rules copied from eth-practice monitoring/metrics/prometheus/alerts.yml
+# (groups chain, teku, besu), limited to the components that run here.
+# Left out on purpose: BesuNoPeers and CLPeersZero (a one-node devnet has no
+# peers by design), and the geth, lighthouse, web3signer and gateway rules.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: ethereum
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  groups:
+    - name: chain
+      rules:
+        # a dead validator client stalls the chain about 2 minutes later
+        - alert: NodeDown
+          expr: up{job=~"besu|teku|prysm-validator"} == 0
+          for: 1m
+          labels: { severity: page }
+          annotations:
+            summary: "node process {{ $labels.job }} is not being scraped"
+        - alert: ChainStalled
+          expr: increase(ethereum_blockchain_height[2m]) == 0
+          for: 1m
+          labels: { severity: page }
+          annotations:
+            summary: "validating node head has not advanced in 2 minutes"
+        - alert: AttestationsStalling
+          expr: max(beacon_slot{job="teku"}) - max(validator_last_attested_slot) > 4
+          for: 2m
+          labels: { severity: page }
+          annotations:
+            summary: "validators have not attested for >4 slots"
+        # gated on finality existing: a new chain has none for its first epochs
+        - alert: FinalityStalled
+          expr: >
+            max(increase(beacon_finalized_epoch{job="teku"}[15m])) == 0
+            and
+            max(beacon_finalized_epoch{job="teku"}) > 0
+          for: 5m
+          labels: { severity: ticket }
+          annotations:
+            summary: "finalized epoch has not advanced in 15 minutes"
+    - name: teku
+      rules:
+        - alert: TekuGcPressure
+          expr: sum(rate(jvm_gc_collection_seconds_sum{job="teku"}[5m])) > 0.1
+          for: 10m
+          labels: { severity: ticket }
+          annotations:
+            summary: "teku JVM spends >10% of wall-clock in garbage collection"
+        - alert: TekuHeapHigh
+          expr: >
+            sum(jvm_memory_used_bytes{job="teku",area="heap"})
+            / sum(jvm_memory_max_bytes{job="teku",area="heap"}) > 0.9
+          for: 10m
+          labels: { severity: ticket }
+          annotations:
+            summary: "teku JVM heap above 90% of its -Xmx ceiling"
+        - alert: TekuEngineApiErrors
+          expr: >
+            sum(rate(beacon_engine_requests_total{job="teku",outcome="error",method=~"forkchoice_updated.*|new_payload.*"}[5m])) > 0
+          for: 5m
+          labels: { severity: page }
+          annotations:
+            summary: "teku engine API to besu is returning errors on forkchoice/newPayload"
+        - alert: TekuEnginePayloadSlow
+          expr: >
+            sum(rate(beacon_engine_requests_total{job="teku",method="get_payloadV4",interval=~"\\[500,.*|\\[1000,.*"}[10m]))
+            / sum(rate(beacon_engine_requests_total{job="teku",method="get_payloadV4"}[10m])) > 0.2
+          for: 10m
+          labels: { severity: ticket }
+          annotations:
+            summary: "over 20% of teku get_payload calls to besu take >500ms"
+    - name: besu
+      rules:
+        - alert: BesuNotInSync
+          expr: besu_synchronizer_in_sync == 0
+          for: 3m
+          labels: { severity: page }
+          annotations:
+            summary: "besu is up but not in sync with the chain head"
+        - alert: BesuGcPressure
+          expr: sum(rate(jvm_gc_collection_seconds_sum{job="besu"}[5m])) > 0.1
+          for: 10m
+          labels: { severity: ticket }
+          annotations:
+            summary: "besu JVM spends >10% of wall-clock in garbage collection"
+        - alert: BesuHeapHigh
+          expr: >
+            sum(jvm_memory_used_bytes{job="besu",area="heap"})
+            / sum(jvm_memory_max_bytes{job="besu",area="heap"}) > 0.9
+          for: 10m
+          labels: { severity: ticket }
+          annotations:
+            summary: "besu JVM heap above 90% of its -Xmx ceiling"

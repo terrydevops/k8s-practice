@@ -1,3 +1,31 @@
+# addons: platform services. A cluster generator reads the ArgoCD cluster
+# Secret that Terraform wrote (GitOps Bridge), so each cluster gets its own
+# metadata without Terraform installing any chart. gitops/addons holds one
+# ArgoCD Application per addon (app of apps).
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: addons
+  namespace: argocd
+spec:
+  goTemplate: true
+  generators:
+    - clusters: {}
+  template:
+    metadata:
+      name: "addons-{{.name}}"
+    spec:
+      project: platform
+      source:
+        repoURL: git://k8s-practice-git/k8s-practice.git
+        targetRevision: main
+        path: gitops/addons
+      destination:
+        server: "{{.server}}"
+        namespace: argocd
+      syncPolicy:
+        automated: { prune: true, selfHeal: true }
+---
 # apps: a git directory generator walks apps/<app>/overlays/local and deploys
 # each into its own namespace <app>-<env>-app. "A directory exists" means
 # "deploy it". A cloud env lists its own overlay (overlays/eks) instead.
@@ -36,6 +64,10 @@ spec:
             pod-security.kubernetes.io/enforce: restricted
             pod-security.kubernetes.io/warn: restricted
         automated: { prune: true, selfHeal: true }
-        # server-side apply: the genesis ConfigMap is too big for the
+        # server-side apply: dashboard ConfigMaps can outgrow the 256 KB
         # last-applied annotation that client-side apply writes
         syncOptions: ["CreateNamespace=true", "ServerSideApply=true"]
+        # ServiceMonitors need the CRD from kube-prometheus-stack; retry until it exists
+        retry:
+          limit: 20
+          backoff: { duration: 15s, factor: 2, maxDuration: 3m }

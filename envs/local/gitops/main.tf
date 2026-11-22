@@ -2,6 +2,12 @@
 # this repository, served inside the docker network by scripts/local-git.sh.
 terraform {
   required_version = "~> 1.8"
+  required_providers {
+    random = {
+      source  = "hashicorp/random"
+      version = "3.9.1"
+    }
+  }
   backend "local" {
     path = "terraform.tfstate"
   }
@@ -57,5 +63,37 @@ module "gitops" {
     }
     dex           = { enabled = false }
     notifications = { enabled = false }
+    # metrics Services for Prometheus; the ServiceMonitors live in gitops/addons,
+    # because their CRD arrives later, with kube-prometheus-stack
+    controller     = { metrics = { enabled = true } }
+    server         = { metrics = { enabled = true } }
+    repoServer     = { metrics = { enabled = true } }
+    applicationSet = { metrics = { enabled = true } }
   })]
+}
+
+# Bootstrap secret: Grafana's admin login. Generated here, kept in local state,
+# never in git. (On EKS this would come from Secrets Manager through External
+# Secrets.) Without a fixed secret the chart renders a new random password on
+# every ArgoCD sync and keeps restarting Grafana.
+resource "random_password" "grafana_admin" {
+  length  = 24
+  special = false
+}
+
+resource "kubernetes_namespace" "monitoring" {
+  metadata {
+    name = "monitoring"
+  }
+}
+
+resource "kubernetes_secret" "grafana_admin" {
+  metadata {
+    name      = "grafana-admin"
+    namespace = kubernetes_namespace.monitoring.metadata[0].name
+  }
+  data = {
+    admin-user     = "admin"
+    admin-password = random_password.grafana_admin.result
+  }
 }

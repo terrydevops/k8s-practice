@@ -1,0 +1,65 @@
+# kube-prometheus-stack: Prometheus, Grafana, Alertmanager, node-exporter,
+# kube-state-metrics, and the prometheus-operator with its CRDs
+# (ServiceMonitor, PodMonitor, PrometheusRule, ...). Adapted from eks-practice
+# v2: no Slack receiver and no gp3 here, and Grafana reads dashboards from
+# every namespace so each app ships its own.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kube-prometheus-stack
+  namespace: argocd
+spec:
+  project: platform
+  source:
+    repoURL: https://prometheus-community.github.io/helm-charts
+    chart: kube-prometheus-stack
+    targetRevision: 92.22.0
+    helm:
+      releaseName: kube-prometheus-stack
+      valuesObject:
+        # kind runs these on 127.0.0.1 inside the control-plane container, so
+        # scraping them only produces "target down" alerts
+        kubeEtcd: { enabled: false }
+        kubeControllerManager: { enabled: false }
+        kubeScheduler: { enabled: false }
+        kubeProxy: { enabled: false }
+        prometheus:
+          prometheusSpec:
+            # pick up ServiceMonitors, PodMonitors and rules from every
+            # namespace, not only the ones labelled for this Helm release
+            serviceMonitorSelectorNilUsesHelmValues: false
+            podMonitorSelectorNilUsesHelmValues: false
+            ruleSelectorNilUsesHelmValues: false
+            retention: 7d
+            storageSpec:
+              volumeClaimTemplate:
+                spec:
+                  accessModes: ["ReadWriteOnce"]
+                  resources:
+                    requests: { storage: 10Gi }
+            resources:
+              requests: { cpu: 100m, memory: 512Mi }
+        alertmanager:
+          alertmanagerSpec:
+            resources:
+              requests: { cpu: 10m, memory: 64Mi }
+        grafana:
+          # login from a Secret that Terraform created (envs/local/gitops)
+          admin:
+            existingSecret: grafana-admin
+            userKey: admin-user
+            passwordKey: admin-password
+          sidecar:
+            dashboards:
+              searchNamespace: ALL
+              # one Grafana folder per namespace the dashboards come from
+              folderAnnotation: grafana_folder
+              provider:
+                foldersFromFilesStructure: true
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    # the operator CRDs are too large for client-side apply's annotation
+    syncOptions: ["CreateNamespace=true", "ServerSideApply=true"]

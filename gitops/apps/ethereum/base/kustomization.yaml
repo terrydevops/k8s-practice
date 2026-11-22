@@ -5,4 +5,17 @@ labels:
 resources:
   - node.yaml
   - validator.yaml
+  - monitoring.yaml
+# Grafana's sidecar loads any ConfigMap labelled grafana_dashboard=1, from any
+# namespace. Dashboards from eth-practice monitoring/grafana/dashboards.
+configMapGenerator:
+  - name: dashboards
+    files:
+      - dashboards/besu.json
+      - dashboards/teku.json
+      - dashboards/validator.json
+    options:
+      disableNameSuffixHash: true
+      labels: { grafana_dashboard: "1" }
+      annotations: { grafana_folder: Ethereum }
 # the genesis ConfigMap comes from each overlay: one chain per environment
