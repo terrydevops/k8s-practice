@@ -13,8 +13,10 @@
 #   failoverQuorum: a standby is promoted only when a quorum says it has
 #   every committed write.
 #
-# Bootstrapped by importing the old single-instance database while all
-# signing was stopped (web3signer at 0 replicas), so the snapshot is complete.
+# First bootstrapped by importing the old single-instance database with all
+# signing stopped (docs/drills/2026-11-22-slashing-db.md). Since the rebuild
+# of 2026-11-22 (new chain, new genesis) it starts empty; flyway creates the
+# schema from web3signer's init container.
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
@@ -23,7 +25,7 @@ metadata:
     argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
 spec:
   instances: 3
-  # same version as the database it imports from (postgres:17.11); a major
+  # the version the first import came from (postgres:17.11); a major
   # upgrade is a separate change, not mixed into a move
   imageName: ghcr.io/cloudnative-pg/postgresql:17.11
   postgresql:
@@ -37,19 +39,6 @@ spec:
       database: web3signer
       owner: web3signer
       secret: { name: slashing-db }
-      import:
-        type: microservice
-        databases: ["web3signer"]
-        source:
-          externalCluster: old-slashing-db
-  externalClusters:
-    - name: old-slashing-db
-      connectionParameters:
-        host: slashing-db
-        user: web3signer
-        dbname: web3signer
-        sslmode: disable
-      password: { name: slashing-db, key: password }
   storage:
     size: 1Gi
   # one instance per node where possible
