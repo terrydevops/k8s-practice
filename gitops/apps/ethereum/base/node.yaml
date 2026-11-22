@@ -54,12 +54,14 @@ spec:
               # By DNS name, so a restarted archive pod is found too. Best
               # effort: on the very first start lighthouse is not there yet
               # (it waits for us), and it dials us itself.
-              peers=""
+              # teku reads "p2p-static-peers: []" as one empty multiaddr and
+              # refuses to start, so with no peer the key is left out (the
+              # file then holds only a default, to stay a valid config)
+              echo "p2p-enabled: true" > /peers/teku.yaml
               if id=$(wget -qO- -T 3 http://archive-0.archive:5052/eth/v1/node/identity 2>/dev/null); then
                 pid=$(echo "$id" | sed -n 's/.*"peer_id":"\([^"]*\)".*/\1/p')
-                [ -n "$pid" ] && peers="\"/dns4/archive-0.archive/tcp/9000/p2p/$pid\""
+                [ -n "$pid" ] && echo "p2p-static-peers: [\"/dns4/archive-0.archive/tcp/9000/p2p/$pid\"]" >> /peers/teku.yaml
               fi
-              echo "p2p-static-peers: [$peers]" > /peers/teku.yaml
               cat /peers/teku.yaml
           securityContext:
             allowPrivilegeEscalation: false
