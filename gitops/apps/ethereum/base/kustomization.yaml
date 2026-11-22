@@ -22,6 +22,13 @@ configMapGenerator:
       - dashboards/validator.json
       - dashboards/slo.json
       - dashboards/web3signer.json
+      - dashboards/remote-signing.json
+      - dashboards/archive.json
+      - dashboards/apis-validating-pair.json
+      - dashboards/apis-archive-pair.json
+      - dashboards/el-comparison.json
+      - dashboards/state-growth.json
+      - dashboards/slo-validation.json
     options:
       disableNameSuffixHash: true
       labels: { grafana_dashboard: "1" }
@@ -34,4 +41,30 @@ configMapGenerator:
       disableNameSuffixHash: true
       labels: { grafana_dashboard: "1" }
       annotations: { grafana_folder: Ethereum }
+  # the second pair's clients: geth (one 400 KB board) and lighthouse's own
+  # board set from sigp/lighthouse-metrics, each in its own ConfigMap
+  - name: dashboards-geth
+    files:
+      - dashboards/geth.json
+    options:
+      disableNameSuffixHash: true
+      labels: { grafana_dashboard: "1" }
+      annotations: { grafana_folder: Ethereum }
+  - name: dashboards-lighthouse
+    files:
+      - dashboards/lighthouse/lighthouse.json
+      - dashboards/lighthouse/lighthouse-apiresponsetimes.json
+      - dashboards/lighthouse/lighthouse-attestationprocessing.json
+      - dashboards/lighthouse/lighthouse-beaconprocessorv2.json
+      - dashboards/lighthouse/lighthouse-blockprocessing.json
+      - dashboards/lighthouse/lighthouse-blockproduction.json
+      - dashboards/lighthouse/lighthouse-finality.json
+      - dashboards/lighthouse/lighthouse-missed-attestations.json
+      - dashboards/lighthouse/lighthouse-network.json
+      - dashboards/lighthouse/lighthouse-synccommitteeprocessing.json
+      - dashboards/lighthouse/lighthouse-validator-monitor.json
+    options:
+      disableNameSuffixHash: true
+      labels: { grafana_dashboard: "1" }
+      annotations: { grafana_folder: Lighthouse }
 # the genesis ConfigMap comes from each overlay: one chain per environment

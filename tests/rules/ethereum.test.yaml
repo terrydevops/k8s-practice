@@ -187,3 +187,36 @@ tests:
           - exp_labels: { severity: ticket, job: remote-vc }
             exp_annotations:
               summary: "remote VC keeps losing the beacon node event stream"
+
+  # GethSchedulerLatencyHigh. eth-practice took rate() of the quantile gauges
+  # of a summary; a steady 200ms p99 has a rate of 0 and never fired.
+  - name: geth scheduler p99 high and steady
+    interval: 1m
+    input_series:
+      - series: 'system_cpu_schedlatency{job="geth", quantile="0.99"}'
+        values: '200000000x20'      # 200ms, flat
+      - series: 'system_cpu_schedlatency{job="geth", quantile="0.5"}'
+        values: '512x20'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: GethSchedulerLatencyHigh
+        exp_alerts:
+          - exp_labels: { severity: ticket, job: geth, quantile: "0.99" }
+            exp_annotations:
+              summary: "geth p99 scheduler latency above 100ms - CPU saturated"
+
+  # CLPeersZero names the client that lost its peers; the other one is quiet.
+  - name: lighthouse loses its peer, teku keeps one
+    interval: 1m
+    input_series:
+      - series: 'libp2p_peers{job="teku", instance="a"}'
+        values: '1x10'
+      - series: 'gossipsub_topic_peers_counts{job="lighthouse", hash="/eth2/x/beacon_block/ssz_snappy"}'
+        values: '0x10'
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: CLPeersZero
+        exp_alerts:
+          - exp_labels: { severity: page, node: lighthouse }
+            exp_annotations:
+              summary: "lighthouse has no consensus-layer peer"

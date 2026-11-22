@@ -145,6 +145,37 @@ spec:
           labels: { severity: ticket }
           annotations:
             summary: "finalized epoch has not advanced in 15 minutes"
+        # from eth-practice. With two pairs, each CL's only peer is the other
+        # one: zero peers means the pairs split and the second one stops
+        # following the chain (teku still proposes on its own).
+        - alert: CLPeersZero
+          expr: >
+            label_replace(max(libp2p_peers{job="teku"}), "node", "teku", "", "") == 0
+            or
+            label_replace(max(gossipsub_topic_peers_counts{job="lighthouse",hash=~".*/beacon_block/.*"}), "node", "lighthouse", "", "") == 0
+          for: 5m
+          labels: { severity: page }
+          annotations:
+            summary: "{{ $labels.node }} has no consensus-layer peer"
+    # from eth-practice: lighthouse's validator monitor (--validator-monitor-auto)
+    # tracks the validators whose VC registers with it. Measured: 16, the
+    # remote VC's keys (teku sends duties subscriptions to every beacon node
+    # it lists). Prysm's 48 only reach lighthouse when prysm fails over.
+    - name: validator-monitor
+      rules:
+        - alert: ValidatorAttestationInclusionSlow
+          expr: avg_over_time(validator_monitor_attestation_in_block_delay_slots{job="lighthouse",validator!="total"}[15m]) > 2
+          for: 10m
+          labels: { severity: ticket }
+          annotations:
+            summary: "validator {{ $labels.validator }} attestations included >2 slots late"
+        # penalties exceed rewards: the validator is missing duties
+        - alert: ValidatorBalanceDecreasing
+          expr: delta(validator_monitor_balance_gwei{job="lighthouse",validator!="total"}[1h]) < 0
+          for: 15m
+          labels: { severity: ticket }
+          annotations:
+            summary: "validator {{ $labels.validator }} balance decreased over the last hour"
     - name: teku
       rules:
         - alert: TekuGcPressure
@@ -198,6 +229,49 @@ spec:
           labels: { severity: ticket }
           annotations:
             summary: "besu JVM heap above 90% of its -Xmx ceiling"
+        - alert: BesuNoPeers
+          expr: sum(besu_peers_peer_count_by_client{job="besu"}) == 0
+          for: 5m
+          labels: { severity: ticket }
+          annotations:
+            summary: "besu has no execution-layer peers - tx gossip is isolated"
+    # from eth-practice group geth: the archive pair's execution client
+    - name: geth
+      rules:
+        # headers downloaded but not executed: geth cannot keep up
+        - alert: GethExecutionFallingBehind
+          expr: (chain_head_header{job="geth"} - chain_head_block{job="geth"}) > 5
+          for: 3m
+          labels: { severity: page }
+          annotations:
+            summary: "geth has downloaded headers it has not executed (>5 blocks behind)"
+        # finality reaches geth over the engine API from lighthouse; if only
+        # geth's finalized head stops, that link is the problem, not the chain
+        - alert: GethFinalityNotAdvancing
+          expr: >
+            increase(chain_head_finalized{job="geth"}[15m]) == 0
+            and chain_head_finalized{job="geth"} > 0
+          for: 5m
+          labels: { severity: page }
+          annotations:
+            summary: "geth finalized head has not advanced in 15m - check the engine API to lighthouse"
+        # geth idles around 120 goroutines; a sustained climb is a leak
+        - alert: GethGoroutineLeak
+          expr: system_cpu_goroutines{job="geth"} > 2000
+          for: 15m
+          labels: { severity: ticket }
+          annotations:
+            summary: "geth goroutine count above 2000 and sustained - possible leak"
+        # Fixed from eth-practice, which took rate() of this metric. It is a
+        # summary: the series are quantile gauges in nanoseconds, not a
+        # counter, so the rate meant nothing. p99 above 100ms means goroutines
+        # wait for CPU and block processing lags.
+        - alert: GethSchedulerLatencyHigh
+          expr: system_cpu_schedlatency{job="geth",quantile="0.99"} > 1e8
+          for: 10m
+          labels: { severity: ticket }
+          annotations:
+            summary: "geth p99 scheduler latency above 100ms - CPU saturated"
     # from eth-practice group remote-signing
     - name: remote-signing
       rules:
@@ -223,6 +297,16 @@ spec:
           labels: { severity: ticket }
           annotations:
             summary: "remote VC keeps losing the beacon node event stream"
+        # from eth-practice, with its recording rule inlined (Pyrra owns the
+        # remote-vc-duties SLO here; this is the 1% ticket line under it)
+        - alert: RemoteVcDutyFailureRatioHigh
+          expr: >
+            sum(rate(validator_duties_performed_total{job="remote-vc",result="failed"}[30m]))
+            / sum(rate(validator_duties_performed_total{job="remote-vc"}[30m])) > 0.01
+          for: 10m
+          labels: { severity: ticket }
+          annotations:
+            summary: "remote VC duty failure ratio above 1% over 30m"
         # Fixed from eth-practice: sum() drops every label and the loaded-keys
         # metric keeps job/instance, so a plain "and" matched nothing and the
         # alert could not fire. "and on()" matches on no labels.
