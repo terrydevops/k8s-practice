@@ -175,13 +175,15 @@ spec:
         # Fixed from eth-practice: sum() drops every label and the loaded-keys
         # metric keeps job/instance, so a plain "and" matched nothing and the
         # alert could not fire. "and on()" matches on no labels.
-        # The for: covers the doppelganger wait (2 epochs, ~13 min) after a start.
+        # for: 15m covers the doppelganger wait after a restart (2 epochs, about
+        # 13 min): increase() reads 0 from the first minute of a new counter, so
+        # a shorter for: paged on every restart (caught by the unit test).
         - alert: RemoteVcDutiesStalled
           expr: >
             sum(increase(validator_duties_performed_total{job="remote-vc"}[15m])) == 0
             and on()
             max(signing_signers_loaded_count{job="web3signer"}) > 0
-          for: 5m
+          for: 15m
           labels: { severity: page }
           annotations:
             summary: "remote VC performed no duties in 15 minutes while web3signer has keys loaded"

@@ -1,0 +1,115 @@
+# Unit tests for the Ethereum alerts and SLOs, run by promtool in
+# scripts/check.sh. Rule files are the PrometheusRule specs written by
+# scripts/extract-rules.py (<namespace>-<name>.yaml; the app's rules have no
+# namespace until ArgoCD deploys them, hence "default-").
+#
+# Each test pins down something that went wrong or was fixed on 2026-11-22.
+rule_files:
+  - default-ethereum.yaml
+  - default-ethereum-slo.yaml
+
+evaluation_interval: 1m
+
+tests:
+  # RemoteVcDutiesStalled. In eth-practice the expression was
+  # "sum(...) == 0 and signing_signers_loaded_count > 0": sum() drops the
+  # labels, the right side keeps job/instance, "and" matched nothing, and the
+  # alert could never fire. Fixed with "and on()". This test fails on the old form.
+  - name: remote VC stalled while web3signer holds keys
+    interval: 1m
+    input_series:
+      - series: 'validator_duties_performed_total{job="remote-vc", type="attestation", result="success"}'
+        values: '100x40'            # flat: no duties for 40 minutes
+      - series: 'signing_signers_loaded_count{job="web3signer", instance="10.0.0.1:9001"}'
+        values: '16x40'
+    alert_rule_test:
+      # inside the doppelganger wait after a restart (~13 min): no page
+      - eval_time: 13m
+        alertname: RemoteVcDutiesStalled
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: RemoteVcDutiesStalled
+        exp_alerts:
+          - exp_labels: { severity: page }
+            exp_annotations:
+              summary: "remote VC performed no duties in 15 minutes while web3signer has keys loaded"
+
+  - name: remote VC working is quiet
+    interval: 1m
+    input_series:
+      - series: 'validator_duties_performed_total{job="remote-vc", type="attestation", result="success"}'
+        values: '0+2x40'
+      - series: 'signing_signers_loaded_count{job="web3signer", instance="10.0.0.1:9001"}'
+        values: '16x40'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: RemoteVcDutiesStalled
+        exp_alerts: []
+
+  # Staking SLO. teku reports 0 expected attestations for an epoch it has no
+  # data on (seen after the host slept). That gap must not page: the SLI
+  # produces no sample when nothing was expected.
+  - name: staking SLO ignores epochs with no data
+    interval: 1m
+    input_series:
+      - series: 'validator_performance_correct_target_count{job="teku"}'
+        values: '0x60'
+      - series: 'validator_performance_expected_attestations{job="teku"}'
+        values: '0x60'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: StakingEffectivenessFastBurn
+        exp_alerts: []
+
+  # ...while a real collapse (every expected vote wrong) pages within minutes.
+  - name: staking SLO pages on a real collapse
+    interval: 1m
+    input_series:
+      - series: 'validator_performance_correct_target_count{job="teku"}'
+        values: '0x60'
+      - series: 'validator_performance_expected_attestations{job="teku"}'
+        values: '64x60'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: StakingEffectivenessFastBurn
+        exp_alerts:
+          - exp_labels: { severity: page }
+            exp_annotations:
+              summary: "attestation effectiveness fast burn (>14.4x budget of 99% SLO)"
+
+  - name: chain stalled
+    interval: 1m
+    input_series:
+      - series: 'ethereum_blockchain_height{job="besu", instance="10.0.0.2:9545"}'
+        values: '500x10'
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: ChainStalled
+        exp_alerts:
+          - exp_labels: { severity: page, job: besu, instance: "10.0.0.2:9545" }
+            exp_annotations:
+              summary: "validating node head has not advanced in 2 minutes"
+
+  # A brand-new chain has no finality for its first epochs: no ticket for that.
+  - name: no finality yet on a new chain is not a stall
+    interval: 1m
+    input_series:
+      - series: 'beacon_finalized_epoch{job="teku"}'
+        values: '0x40'
+    alert_rule_test:
+      - eval_time: 30m
+        alertname: FinalityStalled
+        exp_alerts: []
+
+  - name: finality stuck after it started
+    interval: 1m
+    input_series:
+      - series: 'beacon_finalized_epoch{job="teku"}'
+        values: '3x40'
+    alert_rule_test:
+      - eval_time: 25m
+        alertname: FinalityStalled
+        exp_alerts:
+          - exp_labels: { severity: ticket }
+            exp_annotations:
+              summary: "finalized epoch has not advanced in 15 minutes"
