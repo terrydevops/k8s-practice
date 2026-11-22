@@ -1,0 +1,26 @@
+# Drill: web3signer loses its slashing database for 3 minutes. Expect it to
+# fail closed: blocks and attestations for keys 48-63 are not signed (missed,
+# never double-signed), sync-committee signatures carry on, and signing
+# resumes by itself when the network is back. 0 prevented signatures.
+# Run:   kubectl create -f gitops/chaos/partition-signer-db.yaml
+# Clean: kubectl -n chaos-mesh delete networkchaos partition-signer-db
+apiVersion: chaos-mesh.org/v1alpha1
+kind: NetworkChaos
+metadata:
+  name: partition-signer-db
+  namespace: chaos-mesh
+spec:
+  action: partition
+  mode: all
+  selector:
+    namespaces: ["ethereum-local-app"]
+    labelSelectors:
+      app.kubernetes.io/name: web3signer
+  direction: to
+  target:
+    mode: all
+    selector:
+      namespaces: ["ethereum-local-app"]
+      labelSelectors:
+        cnpg.io/cluster: slashing-pg
+  duration: "3m"

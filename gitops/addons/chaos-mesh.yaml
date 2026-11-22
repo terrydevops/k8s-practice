@@ -1,0 +1,42 @@
+# Chaos Mesh, from eks-practice v2: PodChaos / NetworkChaos / StressChaos via
+# CRDs. kind nodes run containerd, so chaos-daemon uses the containerd socket
+# (network and stress chaos go through it; pod kill is API-level).
+# The dashboard is ClusterIP only, reached by port-forward.
+# Experiments are in gitops/chaos and are started by hand, never synced
+# automatically.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: chaos-mesh
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/compare-options: ServerSideDiff=true
+spec:
+  project: platform
+  source:
+    repoURL: https://charts.chaos-mesh.org
+    chart: chaos-mesh
+    targetRevision: 2.8.8
+    helm:
+      releaseName: chaos-mesh
+      valuesObject:
+        chaosDaemon:
+          runtime: containerd
+          socketPath: /run/containerd/containerd.sock
+          resources:
+            requests: { cpu: 25m, memory: 64Mi }
+        controllerManager:
+          replicaCount: 1
+          resources:
+            requests: { cpu: 25m, memory: 128Mi }
+        dashboard:
+          create: true
+          securityMode: false
+          resources:
+            requests: { cpu: 25m, memory: 64Mi }
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: chaos-mesh
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: ["CreateNamespace=true", "ServerSideApply=true"]

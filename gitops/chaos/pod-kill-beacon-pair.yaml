@@ -1,0 +1,17 @@
+# Drill: the only beacon pair (besu + teku) crashes. Expect the chain to stall
+# until the StatefulSet brings node-0 back, NodeDown / ChainStalled to fire,
+# and the validator clients to pick up again without help.
+# Run:   kubectl create -f gitops/chaos/pod-kill-beacon-pair.yaml
+# Clean: kubectl -n chaos-mesh delete podchaos kill-beacon-pair
+apiVersion: chaos-mesh.org/v1alpha1
+kind: PodChaos
+metadata:
+  name: kill-beacon-pair
+  namespace: chaos-mesh
+spec:
+  action: pod-kill
+  mode: one
+  selector:
+    namespaces: ["ethereum-local-app"]
+    labelSelectors:
+      app.kubernetes.io/name: node
