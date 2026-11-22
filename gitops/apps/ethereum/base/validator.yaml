@@ -1,0 +1,78 @@
+# Validator client: separate from the beacon pair, exactly one replica.
+#
+# A key set must never be live in two places. A StatefulSet keeps one pod per
+# ordinal and waits for the old pod to be gone before starting its
+# replacement, where a Deployment surges a second pod during a rollout. Its
+# slashing-protection database lives on its own volume.
+#
+# No PodDisruptionBudget on purpose: with one replica it would block every
+# node drain. A minute of missed duties during a drain costs less.
+#
+# Keys: prysm's built-in interop keys (devnet only, never real funds).
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: validator
+spec:
+  serviceName: validator
+  replicas: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: validator }
+  updateStrategy:
+    type: RollingUpdate
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: validator }
+    spec:
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: prysm
+          image: gcr.io/offchainlabs/prysm/validator:v7.1.7
+          args:
+            - --datadir=/data
+            - --chain-config-file=/genesis/config.yaml
+            - --enable-beacon-rest-api
+            - --beacon-rest-api-provider=http://node:5051
+            - --interop-num-validators=64
+            - --interop-start-index=0
+            - --suggested-fee-recipient=0x123463a4B065722E99115D6c222f267d9cABb524
+            - --accept-terms-of-use
+            - --monitoring-host=0.0.0.0
+            - --monitoring-port=8081
+          ports:
+            - { name: vc-metrics, containerPort: 8081 }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 1Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: genesis, mountPath: /genesis, readOnly: true }
+      volumes:
+        - name: genesis
+          configMap: { name: genesis }
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests: { storage: 1Gi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: validator
+spec:
+  clusterIP: None
+  selector: { app.kubernetes.io/name: validator }
+  ports:
+    - { name: vc-metrics, port: 8081 }

@@ -1,0 +1,14 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+# The chain's identity. Written by scripts/gen-genesis.sh and committed: a new
+# genesis is a new chain, so changing it also means wiping the node volumes.
+configMapGenerator:
+  - name: genesis
+    files:
+      - genesis/config.yaml
+      - genesis/besu-genesis.json
+      - genesis/genesis.ssz.gz
+# kind's default StorageClass ("standard", local-path) needs no patch here.
+# An eks overlay would set storageClassName: gp3 on both volumeClaimTemplates.

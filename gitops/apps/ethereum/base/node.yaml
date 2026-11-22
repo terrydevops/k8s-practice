@@ -1,0 +1,172 @@
+# One beacon pair per pod: besu (execution) + teku (beacon node).
+#
+# Why one pod: the Engine API stays on localhost, the JWT never leaves the
+# pod (an init container writes a fresh one into a shared emptyDir), and the
+# pair is scheduled, moved and scaled as one unit. The cost: a new image for
+# either client restarts both.
+#
+# StatefulSet + volumeClaimTemplates: each replica keeps its own chain data
+# and its name (node-0, node-1) across restarts and reschedules.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: node
+spec:
+  serviceName: node
+  replicas: 1
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels: { app.kubernetes.io/name: node }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: node }
+    spec:
+      # clients flush their databases on SIGTERM; 30s default is too short
+      terminationGracePeriodSeconds: 120
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      # spread replicas over zones once there is more than one
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: topology.kubernetes.io/zone
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels: { app.kubernetes.io/name: node }
+      initContainers:
+        # a fresh Engine API secret per pod start, and the beacon genesis state
+        # unpacked (gzipped in the ConfigMap: 2.7 MB raw is over the 1 MB limit)
+        - name: prepare
+          image: busybox:1.37.0
+          command:
+            - sh
+            - -c
+            - |
+              head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > /jwt/jwt.hex
+              gunzip -c /genesis/genesis.ssz.gz > /beacon-genesis/genesis.ssz
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: jwt, mountPath: /jwt }
+            - { name: genesis, mountPath: /genesis, readOnly: true }
+            - { name: beacon-genesis, mountPath: /beacon-genesis }
+      containers:
+        - name: besu
+          image: hyperledger/besu:26.8.1
+          env:
+            - { name: BESU_OPTS, value: "-Xmx1g" }
+          args:
+            - --data-path=/data/besu
+            - --genesis-file=/genesis/besu-genesis.json
+            - --sync-mode=FULL
+            - --data-storage-format=BONSAI
+            - --engine-rpc-enabled=true
+            - --engine-jwt-secret=/jwt/jwt.hex
+            - --engine-host-allowlist=localhost,127.0.0.1
+            - --host-allowlist=*
+            - --rpc-http-enabled=true
+            - --rpc-http-host=0.0.0.0
+            - --rpc-http-api=ETH,NET,WEB3,TXPOOL
+            - --metrics-enabled=true
+            - --metrics-host=0.0.0.0
+            - --metrics-port=9545
+          ports:
+            - { name: rpc, containerPort: 8545 }
+            - { name: el-metrics, containerPort: 9545 }
+          startupProbe:
+            tcpSocket: { port: rpc }
+            periodSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            tcpSocket: { port: rpc }
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 250m, memory: 1Gi }
+            limits: { memory: 2Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: jwt, mountPath: /jwt, readOnly: true }
+            - { name: genesis, mountPath: /genesis, readOnly: true }
+        - name: teku
+          image: consensys/teku:26.9.1
+          env:
+            - { name: JAVA_OPTS, value: "-Xmx1g" }
+          args:
+            - --log-destination=CONSOLE
+            - --data-base-path=/data/teku
+            - --network=/genesis/config.yaml
+            - --initial-state=/beacon-genesis/genesis.ssz
+            # few validators make the weak-subjectivity period short; after
+            # downtime teku would refuse to start without this
+            - --ignore-weak-subjectivity-period-enabled
+            - --ee-endpoint=http://localhost:8551
+            - --ee-jwt-secret-file=/jwt/jwt.hex
+            # single-node chain: produce blocks with no peers
+            - --Xstartup-target-peer-count=0
+            - --validators-proposer-default-fee-recipient=0x123463a4B065722E99115D6c222f267d9cABb524
+            - --rest-api-enabled=true
+            - --rest-api-interface=0.0.0.0
+            - --rest-api-host-allowlist=*
+            - --metrics-enabled=true
+            - --metrics-interface=0.0.0.0
+            - --metrics-host-allowlist=*
+            - --metrics-port=8008
+          ports:
+            - { name: rest, containerPort: 5051 }
+            - { name: cl-metrics, containerPort: 8008 }
+          startupProbe:
+            tcpSocket: { port: rest }
+            periodSeconds: 5
+            failureThreshold: 60
+          # beacon API health: 200 ready, 206 syncing (still counts as up)
+          readinessProbe:
+            httpGet: { path: /eth/v1/node/health, port: rest }
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: { port: rest }
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 250m, memory: 1Gi }
+            limits: { memory: 2Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: jwt, mountPath: /jwt, readOnly: true }
+            - { name: genesis, mountPath: /genesis, readOnly: true }
+            - { name: beacon-genesis, mountPath: /beacon-genesis, readOnly: true }
+      volumes:
+        - name: beacon-genesis
+          emptyDir: { sizeLimit: 16Mi }
+        - name: jwt
+          emptyDir: { medium: Memory, sizeLimit: 1Mi }
+        - name: genesis
+          configMap: { name: genesis }
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests: { storage: 10Gi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: node
+spec:
+  clusterIP: None   # headless: stable DNS per replica (node-0.node)
+  selector: { app.kubernetes.io/name: node }
+  ports:
+    - { name: rpc, port: 8545 }
+    - { name: rest, port: 5051 }
+    - { name: el-metrics, port: 9545 }
+    - { name: cl-metrics, port: 8008 }

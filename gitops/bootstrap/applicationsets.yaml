@@ -1,0 +1,41 @@
+# apps: a git directory generator walks apps/<app>/overlays/local and deploys
+# each into its own namespace <app>-<env>-app. "A directory exists" means
+# "deploy it". A cloud env lists its own overlay (overlays/eks) instead.
+#
+# Local-only coupling: the repo URL is the in-network git daemon. A hosted
+# repo changes it here and in projects.yaml.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: apps
+  namespace: argocd
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - git:
+        repoURL: git://k8s-practice-git/k8s-practice.git
+        revision: main
+        directories:
+          - path: gitops/apps/*/overlays/local
+  template:
+    metadata:
+      name: "{{index .path.segments 2}}-{{.path.basename}}"   # <app>-<env>
+    spec:
+      project: apps
+      source:
+        repoURL: git://k8s-practice-git/k8s-practice.git
+        targetRevision: main
+        path: "{{.path.path}}"
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: "{{index .path.segments 2}}-{{.path.basename}}-app"
+      syncPolicy:
+        managedNamespaceMetadata:
+          labels:
+            pod-security.kubernetes.io/enforce: restricted
+            pod-security.kubernetes.io/warn: restricted
+        automated: { prune: true, selfHeal: true }
+        # server-side apply: the genesis ConfigMap is too big for the
+        # last-applied annotation that client-side apply writes
+        syncOptions: ["CreateNamespace=true", "ServerSideApply=true"]

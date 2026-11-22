@@ -1,0 +1,11 @@
+# terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+*.tfvars
+
+# local git mirror served to ArgoCD (scripts/local-git.sh)
+.local/
+
+.DS_Store
