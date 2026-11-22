@@ -1,0 +1,26 @@
+# CloudNativePG: the PostgreSQL operator. Runs the web3signer slashing database
+# as a primary with synchronous standbys and automatic failover (the same
+# operator gke-practice uses).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: cloudnative-pg
+  namespace: argocd
+spec:
+  project: platform
+  source:
+    repoURL: https://cloudnative-pg.github.io/charts
+    chart: cloudnative-pg
+    targetRevision: 0.29.1
+    helm:
+      releaseName: cnpg
+      valuesObject:
+        monitoring:
+          podMonitorEnabled: false   # the operator's own metrics; the cluster's are below
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: cnpg-system
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    # the CRDs are too large for client-side apply's annotation
+    syncOptions: ["CreateNamespace=true", "ServerSideApply=true"]
