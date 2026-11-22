@@ -23,6 +23,12 @@ spec:
         kubeControllerManager: { enabled: false }
         kubeScheduler: { enabled: false }
         kubeProxy: { enabled: false }
+        # kind nodes are containers on the host clock: node-exporter cannot see
+        # an NTP sync status there, so this default rule is always pending.
+        # On EKS or GKE nodes it stays on.
+        defaultRules:
+          disabled:
+            NodeClockNotSynchronising: true
         prometheus:
           prometheusSpec:
             # pick up ServiceMonitors, PodMonitors and rules from every
