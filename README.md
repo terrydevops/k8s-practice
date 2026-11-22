@@ -54,6 +54,26 @@ kubectl -n ethereum-local-app get pods
 
 After a change: commit, then `scripts/local-git.sh sync`. ArgoCD polls every 30s.
 
+UIs: `scripts/ui.sh` port-forwards ArgoCD (8080), Grafana (3002), Prometheus
+(9092) and Alertmanager (9094), and prints the commands that read the logins.
+
+## Monitoring
+
+- **kube-prometheus-stack** (`gitops/addons/`), deployed by ArgoCD like any
+  other addon. It finds ServiceMonitors, PodMonitors and rules in every namespace.
+- **The app owns its monitoring** (`apps/ethereum/base/monitoring.yaml`):
+  ServiceMonitors set `job` to `besu`, `teku` and `prysm-validator`, so the
+  eth-practice alert rules and dashboards work unchanged. Grafana loads the
+  dashboards from a labelled ConfigMap into an "Ethereum" folder.
+- **ArgoCD is monitored too** (`gitops/platform/monitoring-config/`): its
+  metrics Services are scraped, with alerts for an app out of sync for 30
+  minutes, a degraded app, and repeated sync failures.
+- **The Grafana admin login** comes from a Secret that Terraform creates in the
+  gitops layer: generated, held in local state, never in git.
+- Left out on purpose: peer-count alerts (a one-node devnet has no peers), and
+  the kind-only noise (etcd, scheduler, controller-manager, kube-proxy targets,
+  the NTP sync rule).
+
 ## Design choices
 
 - **besu and teku in one pod.** The Engine API stays on localhost and the JWT
