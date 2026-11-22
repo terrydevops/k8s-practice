@@ -220,3 +220,24 @@ tests:
           - exp_labels: { severity: page, node: lighthouse }
             exp_annotations:
               summary: "lighthouse has no consensus-layer peer"
+
+  # RpcCorrectnessDivergence pages on one diverging check; the other check
+  # still matching does not hide it (min over checks).
+  - name: block hash diverges from besu
+    interval: 1m
+    input_series:
+      - series: 'rpc_correctness_ok{job="rpc-prober", check="cross_client_block_hash"}'
+        values: '1 0 0 0 0 0'
+      - series: 'rpc_correctness_ok{job="rpc-prober", check="genesis_balance"}'
+        values: '1x5'
+    alert_rule_test:
+      # pending at 1m (for: 30s), firing from the next evaluation
+      - eval_time: 1m
+        alertname: RpcCorrectnessDivergence
+        exp_alerts: []
+      - eval_time: 2m
+        alertname: RpcCorrectnessDivergence
+        exp_alerts:
+          - exp_labels: { severity: page }
+            exp_annotations:
+              summary: "archive rpc correctness probe divergence"

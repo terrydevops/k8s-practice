@@ -75,10 +75,10 @@ spec:
       relabelings:
         - { targetLabel: job, replacement: lighthouse }
 ---
-# Rules copied from eth-practice monitoring/metrics/prometheus/alerts.yml
-# (groups chain, teku, besu), limited to the components that run here.
-# Left out on purpose: BesuNoPeers and CLPeersZero (a one-node devnet has no
-# peers by design), and the geth, lighthouse and gateway rules.
+# Rules copied from eth-practice monitoring/metrics/prometheus/alerts.yml.
+# Host, container, Prometheus and Alertmanager alerts come from
+# kube-prometheus-stack instead; the RPC SLO alerts are in slo.yaml and
+# slo-pyrra.yaml.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:

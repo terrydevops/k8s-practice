@@ -1,0 +1,165 @@
+# The RPC serving layer in front of the archive node, from eth-practice
+# networks/devnet (gateway, health-sidecar, prober). The SLO is measured here,
+# at the gateway, not at geth: that is what a consumer of the RPC sees.
+#
+# - gateway: haproxy. API key -> tenant, per-tenant rate limits, method-class
+#   routing (debug_/trace_ to a capped "heavy" pool), node-control methods
+#   refused. Config in rpc/haproxy.cfg.
+# - health-sidecar, in the gateway pod: compares geth's head with besu's and
+#   answers haproxy's agent-check with a weight (100% / 50% / down), so a
+#   lagging archive node sheds traffic gradually.
+# - prober: synthetic requests through the gateway with its own key; emits
+#   availability and latency per method class, plus correctness checks
+#   (block hash vs besu, the genesis balance only an archive node can serve).
+#
+# One gateway replica on purpose: its stick table (rate limits) is per
+# process. Two replicas would each allow the full rate.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: gateway }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: gateway }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        # named "gateway": Alloy labels logs by container, and the Serving
+        # Layer dashboard reads the access log from {container="gateway"}
+        - name: gateway
+          image: haproxy:3.4.2-alpine
+          env:
+            - name: NAMESPACE
+              valueFrom: { fieldRef: { fieldPath: metadata.namespace } }
+          envFrom:
+            - secretRef: { name: rpc-gateway-keys }
+          ports:
+            - { name: rpc, containerPort: 8548 }
+            - { name: stats, containerPort: 8406 }
+            - { name: metrics, containerPort: 8405 }
+          readinessProbe:
+            tcpSocket: { port: rpc }
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 50m, memory: 32Mi }
+            limits: { memory: 64Mi }
+          securityContext:
+            runAsUser: 99          # the image's haproxy user
+            runAsGroup: 99
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: config, mountPath: /usr/local/etc/haproxy/haproxy.cfg, subPath: haproxy.cfg, readOnly: true }
+        - name: health-sidecar
+          image: node:26.8.1-alpine
+          command: ["node", "/app/health-sidecar.mjs"]
+          env:
+            - { name: BESU_RPC, value: "http://node-0.node:8545" }
+            - { name: GETH_RPC, value: "http://archive-0.archive:8545" }
+          ports:
+            - { name: agent, containerPort: 9999 }
+            - { name: status, containerPort: 9998 }
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { memory: 64Mi }
+          securityContext:
+            runAsUser: 1000        # the image's node user
+            runAsGroup: 1000
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: config, mountPath: /app/health-sidecar.mjs, subPath: health-sidecar.mjs, readOnly: true }
+      volumes:
+        - name: config
+          configMap: { name: rpc-gateway }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway
+  labels: { app.kubernetes.io/name: gateway }
+spec:
+  selector: { app.kubernetes.io/name: gateway }
+  ports:
+    - { name: rpc, port: 8548 }
+    - { name: stats, port: 8406 }
+    - { name: metrics, port: 8405 }
+    - { name: status, port: 9998 }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rpc-prober
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: rpc-prober }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: rpc-prober }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: prober
+          image: node:26.8.1-alpine
+          command: ["node", "/app/prober.mjs"]
+          env:
+            - { name: GATEWAY_URL, value: "http://gateway:8548" }
+            - { name: CROSS_URL, value: "http://node-0.node:8545" }
+            - name: GATEWAY_API_KEY
+              valueFrom: { secretKeyRef: { name: rpc-gateway-keys, key: GATEWAY_KEY_PROBER } }
+          ports:
+            - { name: metrics, containerPort: 9600 }
+          resources:
+            requests: { cpu: 20m, memory: 48Mi }
+            limits: { memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: config, mountPath: /app/prober.mjs, subPath: prober.mjs, readOnly: true }
+      volumes:
+        - name: config
+          configMap: { name: rpc-gateway }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rpc-prober
+  labels: { app.kubernetes.io/name: rpc-prober }
+spec:
+  selector: { app.kubernetes.io/name: rpc-prober }
+  ports:
+    - { name: metrics, port: 9600 }
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: rpc-gateway
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  selector:
+    matchExpressions:
+      - { key: app.kubernetes.io/name, operator: In, values: [gateway, rpc-prober] }
+  endpoints:
+    # both Services name their port "metrics"; the job is the Service's
+    # name label: gateway and rpc-prober, as in eth-practice
+    - port: metrics
+      interval: 15s
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_service_label_app_kubernetes_io_name]
+          targetLabel: job

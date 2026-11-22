@@ -5,13 +5,15 @@
 #
 # Changed from eth-practice:
 # - Staking SLI. eth-practice used lighthouse's beacon_participation_* metrics
-#   (chain-wide). There is no lighthouse here, and teku's
+#   (chain-wide). There was no lighthouse when this was written, and teku's
 #   beacon_previous_epoch_participation_weight reads 0 in this setup. The SLI
 #   now comes from teku's validator performance tracker, which follows the
 #   validators it serves duties to: of their attestations expected in the
 #   last epoch, how many voted the correct target. That is our validators'
 #   own effectiveness, which is what a staking operator sells.
-# - Engine API SLO covers the one pair that runs here (teku -> besu).
+# - Engine API and RPC SLOs are declared for Pyrra (slo-pyrra.yaml), which
+#   generates their burn-rate rules. What stays here has no counter ratio:
+#   staking (gauges), RPC correctness, and the measurement path itself.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
@@ -90,3 +92,23 @@ spec:
           expr: (1 - slo:engine_success:ratio_rate1h:validating) / (1 - 0.999)
     # The Engine API alerts now come from Pyrra (slo-pyrra.yaml, engine-api).
     # These recording rules stay for the eth-practice SLO dashboard panels.
+
+    # ---- archive RPC: what Pyrra cannot express (eth-practice alerts.yml)
+    - name: slo-rpc
+      rules:
+        # a wrong answer is worse than no answer: the prober compares block
+        # hashes with besu and reads a genesis balance; any mismatch pages
+        - alert: RpcCorrectnessDivergence
+          expr: min(rpc_correctness_ok{job="rpc-prober"}) == 0
+          for: 30s
+          labels: { severity: page }
+          annotations:
+            summary: "archive rpc correctness probe divergence"
+        # with the gateway or prober gone the RPC SLOs read "no data", which
+        # alerts nobody: flying blind is worse than a false page
+        - alert: SloMeasurementBlind
+          expr: up{job=~"gateway|rpc-prober"} == 0
+          for: 2m
+          labels: { severity: ticket }
+          annotations:
+            summary: "SLO measurement pipeline down ({{ $labels.job }}) - RPC SLIs are blind"

@@ -118,3 +118,23 @@ resource "kubernetes_secret" "slashing_db" {
     password = random_password.slashing_db.result
   }
 }
+
+# Bootstrap secret: the RPC gateway's API keys, one per tenant (eth-practice
+# generated these into .env with scripts/gen-identities.mjs). haproxy maps
+# each key to a tenant; the prober uses its own.
+resource "random_password" "gateway_key" {
+  for_each = toset(["prober", "compliance", "forensics"])
+  length   = 32
+  special  = false
+}
+
+resource "kubernetes_secret" "gateway_keys" {
+  metadata {
+    name      = "rpc-gateway-keys"
+    namespace = "ethereum-local-app"
+  }
+  data = {
+    for tenant, key in random_password.gateway_key :
+    "GATEWAY_KEY_${upper(tenant)}" => key.result
+  }
+}

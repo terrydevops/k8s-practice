@@ -47,3 +47,85 @@ spec:
         metric: validator_duties_performed_total{job="remote-vc", type=~"attestation|block"}
   alerting:
     name: RemoteVcDutyErrorBudgetBurn
+---
+# The archive pair's Engine API (lighthouse -> geth). Client diversity: the
+# same SLO as teku -> besu, read from lighthouse's own counter, where a
+# payload status other than VALID counts against it (eth-practice slo-rules).
+apiVersion: pyrra.dev/v1alpha1
+kind: ServiceLevelObjective
+metadata:
+  name: engine-api-archive
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  description: lighthouse drives geth over the Engine API; failures stall the archive pair
+  target: "99.9"
+  window: 7d
+  indicator:
+    ratio:
+      errors:
+        metric: execution_layer_payload_status{job="lighthouse", status!="valid"}
+      total:
+        metric: execution_layer_payload_status{job="lighthouse"}
+  alerting:
+    name: EngineApiArchiveErrorBudgetBurn
+---
+# The archive RPC, measured by the prober through the gateway (rpc-gateway.yaml).
+# Targets from eth-practice: availability 99.9%, point p95 <= 300ms, trace
+# p95 <= 10s. A p95 target is a latency SLO: 95% of requests under the bound.
+apiVersion: pyrra.dev/v1alpha1
+kind: ServiceLevelObjective
+metadata:
+  name: rpc-availability
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  description: point reads (eth_getBalance at a random historical height) through the gateway succeed
+  target: "99.9"
+  window: 7d
+  indicator:
+    ratio:
+      errors:
+        metric: rpc_probe_requests_total{job="rpc-prober", class="point", outcome="error"}
+      total:
+        metric: rpc_probe_requests_total{job="rpc-prober", class="point"}
+  alerting:
+    name: RpcAvailabilityErrorBudgetBurn
+---
+apiVersion: pyrra.dev/v1alpha1
+kind: ServiceLevelObjective
+metadata:
+  name: rpc-point-latency
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  description: 95% of point reads through the gateway answer within 300ms
+  target: "95"
+  window: 7d
+  indicator:
+    latency:
+      success:
+        metric: rpc_probe_duration_seconds_bucket{job="rpc-prober", class="point", le="0.3"}
+      total:
+        metric: rpc_probe_duration_seconds_count{job="rpc-prober", class="point"}
+  alerting:
+    name: RpcPointLatencyBudgetBurn
+---
+apiVersion: pyrra.dev/v1alpha1
+kind: ServiceLevelObjective
+metadata:
+  name: rpc-trace-latency
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  description: 95% of block traces (debug_traceBlockByNumber, heavy pool) answer within 10s
+  target: "95"
+  window: 7d
+  indicator:
+    latency:
+      success:
+        metric: rpc_probe_duration_seconds_bucket{job="rpc-prober", class="trace", le="10"}
+      total:
+        metric: rpc_probe_duration_seconds_count{job="rpc-prober", class="trace"}
+  alerting:
+    name: RpcTraceLatencyBudgetBurn
