@@ -111,6 +111,8 @@ resource "kubernetes_secret" "slashing_db" {
     name      = "slashing-db"
     namespace = "ethereum-local-app"
   }
+  # CloudNativePG reads the database owner's login from a basic-auth Secret
+  type = "kubernetes.io/basic-auth"
   data = {
     username = "web3signer"
     password = random_password.slashing_db.result

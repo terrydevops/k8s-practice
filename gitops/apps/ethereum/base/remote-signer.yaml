@@ -90,7 +90,9 @@ kind: Deployment
 metadata:
   name: web3signer
 spec:
-  replicas: 2
+  # 0 while the slashing database moves to CloudNativePG: no signature may be
+  # recorded in the old database after the import snapshot is taken
+  replicas: 0
   selector:
     matchLabels: { app.kubernetes.io/name: web3signer }
   template:
