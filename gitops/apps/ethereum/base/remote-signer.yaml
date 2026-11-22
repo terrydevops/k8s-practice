@@ -19,7 +19,9 @@
 # elsewhere before it signs. A production migration also imports the
 # EIP-3076 slashing-protection history from the old client; not done here.
 
-# ---- slashing-protection database ------------------------------------------
+# ---- slashing-protection database: the OLD single instance -----------------
+# Replaced by CloudNativePG (slashing-pg.yaml) on 2026-11-22. Nothing points at
+# it any more; it stays, untouched, as the rollback path until it is retired.
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -90,9 +92,7 @@ kind: Deployment
 metadata:
   name: web3signer
 spec:
-  # 0 while the slashing database moves to CloudNativePG: no signature may be
-  # recorded in the old database after the import snapshot is taken
-  replicas: 0
+  replicas: 2
   selector:
     matchLabels: { app.kubernetes.io/name: web3signer }
   template:
@@ -147,7 +147,7 @@ spec:
         - name: flyway
           image: flyway/flyway:13.12.0
           args:
-            - -url=jdbc:postgresql://slashing-db:5432/web3signer
+            - -url=jdbc:postgresql://slashing-pg-rw:5432/web3signer
             - -user=$(DB_USER)
             - -password=$(DB_PASSWORD)
             - -locations=filesystem:/migrations
@@ -183,7 +183,7 @@ spec:
             - eth2
             - --network=/genesis/config.yaml
             - --slashing-protection-enabled=true
-            - --slashing-protection-db-url=jdbc:postgresql://slashing-db:5432/web3signer
+            - --slashing-protection-db-url=jdbc:postgresql://slashing-pg-rw:5432/web3signer
             - --slashing-protection-db-username=$(DB_USER)
             - --slashing-protection-db-password=$(DB_PASSWORD)
             - --slashing-protection-pruning-enabled=true
