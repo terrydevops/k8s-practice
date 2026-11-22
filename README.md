@@ -93,7 +93,7 @@ remote-vc (teku VC, 1 replica, doppelganger detection)
      │ sign requests              ← NetworkPolicy: only remote-vc gets in
 web3signer ×2 (all active)
      │ check, then record         ← NetworkPolicy: only web3signer gets in
-slashing-db (PostgreSQL, one DB shared by every signer)
+slashing-pg (CloudNativePG: 1 primary + 2 sync standbys, one DB for every signer)
 ```
 
 - Validators 0-47 sign in prysm; 48-63 through web3signer.
@@ -112,6 +112,46 @@ slashing-db (PostgreSQL, one DB shared by every signer)
 - `RemoteVcDutiesStalled` is fixed from eth-practice: there, `sum(...) and
   metric` could never match (sum drops the labels), so the alert could not
   fire. Here it is `and on()`.
+
+## Slashing database on CloudNativePG (`apps/ethereum/base/slashing-pg.yaml`)
+
+- Three instances, synchronous replication "any 1" of two standbys,
+  `dataDurability: required` (no standby left: writes block, signing stops,
+  the safe direction), `failoverQuorum` before a promotion.
+- Moved from the single-instance database with all signing stopped, by
+  importing it; the history matched on every count before signing resumed.
+- Failover drill: primary killed, standby promoted in 20 s, no record lost,
+  one block missed. Report: `docs/drills/2026-11-22-slashing-db.md`.
+- Alerts in terms of signing: no writable primary, no sync standby (page),
+  one standby missing (ticket).
+
+## SLOs with Pyrra (`apps/ethereum/base/slo-pyrra.yaml`)
+
+Engine API (99.9%) and remote-VC duties (99%) are ServiceLevelObjectives;
+Pyrra generates their burn-rate rules, an alert when the SLI metric goes
+missing, and a UI (`localhost:9444`). Pyrra's ratio indicator needs counters,
+so the staking-effectiveness SLO (teku's per-epoch gauges) stays hand-written.
+
+## Drills (`gitops/chaos/`, Chaos Mesh)
+
+Started by hand, never synced automatically. Reports in `docs/drills/`:
+
+- **Kill the beacon pair**: pod Ready in 12 s, but 68 s without blocks.
+  Ready is not working. Also showed `RemoteVcEventStreamFlapping` firing on a
+  single restart; retuned and tested.
+- **Cut web3signer off its database** for 3 minutes: slashable messages
+  (attestations, blocks) fail closed, the rest carry on, signing resumes by
+  itself, 0 refused signatures.
+
+## Checks (`scripts/check.sh`)
+
+Every kustomize directory rendered and checked with `kubeconform -strict`
+(Kubernetes and CRD schemas), every PrometheusRule parsed by promtool, and
+the unit tests in `tests/rules` run. Each tool runs in a pinned container.
+The tests pin down today's bugs, and each was shown to fail on the buggy
+version: the alert that could never fire, the SLO gap that paged, the
+no-primary alert that could never fire, a page on every validator-client
+restart, and "flapping" on a single restart.
 
 ## Design choices
 

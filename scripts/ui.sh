@@ -28,6 +28,8 @@ forward argocd       argocd     svc/argo-cd-argocd-server                     80
 forward grafana      monitoring svc/kube-prometheus-stack-grafana             3002:80
 forward prometheus   monitoring svc/kube-prometheus-stack-prometheus          9092:9090
 forward alertmanager monitoring svc/kube-prometheus-stack-alertmanager        9094:9093
+forward pyrra        pyrra      svc/pyrra                                     9444:9099
+forward chaos-mesh   chaos-mesh svc/chaos-dashboard                           2333:2333
 
 cat <<'EOF'
 logins (printed by these commands, not stored anywhere):
