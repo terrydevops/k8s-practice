@@ -162,3 +162,28 @@ tests:
           - exp_labels: { severity: page }
             exp_annotations:
               summary: "slashing database has no writable primary: web3signer cannot record, so blocks and attestations are not signed"
+
+  # One beacon-node restart: about 3 stream closures in a few seconds. Not flapping.
+  - name: one beacon restart is not flapping
+    interval: 1m
+    input_series:
+      - series: 'validator_event_stream_disconnections_total{job="remote-vc"}'
+        values: '10 10 10 13 13 13 13 13 13 13 13 13 13 13 13 13 13 13 13 13'
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: RemoteVcEventStreamFlapping
+        exp_alerts: []
+
+  # Three restarts within 15 minutes: flapping.
+  - name: repeated beacon outages are flapping
+    interval: 1m
+    input_series:
+      - series: 'validator_event_stream_disconnections_total{job="remote-vc"}'
+        values: '10 10 13 13 13 13 16 16 16 16 19 19 19 19 19 19'
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: RemoteVcEventStreamFlapping
+        exp_alerts:
+          - exp_labels: { severity: ticket, job: remote-vc }
+            exp_annotations:
+              summary: "remote VC keeps losing the beacon node event stream"

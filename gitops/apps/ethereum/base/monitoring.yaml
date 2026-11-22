@@ -167,8 +167,12 @@ spec:
           labels: { severity: ticket }
           annotations:
             summary: "web3signer BLS signing average above 500ms"
+        # Tuned by the beacon-pair kill drill (docs/drills): one restart of the
+        # beacon node closes the stream about 3 times in 5 seconds while it
+        # retries, which tripped the old "> 3 in 10m". Flapping is repeated
+        # outages: more than 6 in 15 minutes is at least two.
         - alert: RemoteVcEventStreamFlapping
-          expr: increase(validator_event_stream_disconnections_total{job="remote-vc"}[10m]) > 3
+          expr: increase(validator_event_stream_disconnections_total{job="remote-vc"}[15m]) > 6
           labels: { severity: ticket }
           annotations:
             summary: "remote VC keeps losing the beacon node event stream"
