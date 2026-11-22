@@ -47,6 +47,20 @@ spec:
             - |
               head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > /jwt/jwt.hex
               gunzip -c /genesis/genesis.ssz.gz > /beacon-genesis/genesis.ssz
+              # Dial the second pair after a restart. The 2026-11-22 kill drill:
+              # node-0 came back on a new IP with no peers, lighthouse only
+              # dials at its own start, and the two pairs split into two
+              # chains. Teku keeps a static peer connected and redials it.
+              # By DNS name, so a restarted archive pod is found too. Best
+              # effort: on the very first start lighthouse is not there yet
+              # (it waits for us), and it dials us itself.
+              peers=""
+              if id=$(wget -qO- -T 3 http://archive-0.archive:5052/eth/v1/node/identity 2>/dev/null); then
+                pid=$(echo "$id" | sed -n 's/.*"peer_id":"\([^"]*\)".*/\1/p')
+                [ -n "$pid" ] && peers="\"/dns4/archive-0.archive/tcp/9000/p2p/$pid\""
+              fi
+              echo "p2p-static-peers: [$peers]" > /peers/teku.yaml
+              cat /peers/teku.yaml
           securityContext:
             allowPrivilegeEscalation: false
             capabilities: { drop: ["ALL"] }
@@ -54,6 +68,7 @@ spec:
             - { name: jwt, mountPath: /jwt }
             - { name: genesis, mountPath: /genesis, readOnly: true }
             - { name: beacon-genesis, mountPath: /beacon-genesis }
+            - { name: peers, mountPath: /peers }
       containers:
         - name: besu
           image: hyperledger/besu:26.8.1
@@ -107,6 +122,7 @@ spec:
               valueFrom: { fieldRef: { fieldPath: status.podIP } }
           args:
             - --log-destination=CONSOLE
+            - --config-file=/peers/teku.yaml   # p2p-static-peers, see prepare
             - --p2p-advertised-ip=$(POD_IP)
             - --data-base-path=/data/teku
             - --network=/genesis/config.yaml
@@ -154,7 +170,10 @@ spec:
             - { name: jwt, mountPath: /jwt, readOnly: true }
             - { name: genesis, mountPath: /genesis, readOnly: true }
             - { name: beacon-genesis, mountPath: /beacon-genesis, readOnly: true }
+            - { name: peers, mountPath: /peers, readOnly: true }
       volumes:
+        - name: peers
+          emptyDir: { sizeLimit: 1Mi }
         - name: beacon-genesis
           emptyDir: { sizeLimit: 16Mi }
         - name: jwt
