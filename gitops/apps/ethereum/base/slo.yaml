@@ -88,12 +88,5 @@ spec:
           expr: (1 - slo:engine_success:ratio_rate5m:validating) / (1 - 0.999)
         - record: slo:engine_budget_burn:rate1h:validating
           expr: (1 - slo:engine_success:ratio_rate1h:validating) / (1 - 0.999)
-    - name: slo-engine-api-alerts
-      rules:
-        - alert: EngineApiFastBurn
-          expr: >
-            slo:engine_budget_burn:rate5m:validating > 14.4 and slo:engine_budget_burn:rate1h:validating > 14.4
-          for: 2m
-          labels: { severity: page, pair: validating }
-          annotations:
-            summary: "engine API (teku->besu) fast-burning its 99.9% success budget"
+    # The Engine API alerts now come from Pyrra (slo-pyrra.yaml, engine-api).
+    # These recording rules stay for the eth-practice SLO dashboard panels.

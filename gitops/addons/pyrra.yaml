@@ -1,0 +1,34 @@
+# Pyrra, from eks-practice v2: an operator that turns ServiceLevelObjective
+# objects into multi-window burn-rate rules (PrometheusRule), and a UI with each
+# SLO's error budget. The default prometheusUrl (prometheus-operated in
+# monitoring) is the kube-prometheus-stack Prometheus. No cert-manager here, so
+# no validating webhook: a bad SLO fails at reconcile instead of admission.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: pyrra
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/compare-options: ServerSideDiff=true
+spec:
+  project: platform
+  source:
+    repoURL: https://pyrra-dev.github.io/helm-charts
+    chart: pyrra
+    targetRevision: 1.16.1
+    helm:
+      releaseName: pyrra
+      valuesObject:
+        resources:
+          requests: { cpu: 10m, memory: 64Mi }
+          limits: { memory: 128Mi }
+        operator:
+          resources:
+            requests: { cpu: 10m, memory: 64Mi }
+            limits: { memory: 128Mi }
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: pyrra
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: ["CreateNamespace=true", "ServerSideApply=true"]

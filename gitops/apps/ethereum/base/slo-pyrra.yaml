@@ -1,0 +1,49 @@
+# SLOs declared for Pyrra, which generates their burn-rate recording and alert
+# rules. Pyrra's ratio indicator wants counters, so only counter-based SLIs
+# live here. The staking-effectiveness SLO is built from teku's per-epoch
+# gauges and stays hand-written in slo.yaml.
+#
+# Pyrra's alerts carry severity critical (fast burn) or warning (slow burn),
+# which Alertmanager routes to page and ticket.
+
+# The teku -> besu Engine API: 99.9% of the every-slot calls succeed.
+apiVersion: pyrra.dev/v1alpha1
+kind: ServiceLevelObjective
+metadata:
+  name: engine-api
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  description: teku drives besu over the Engine API every slot; failures stall validation and finality
+  target: "99.9"
+  window: 7d          # Prometheus keeps 7 days here
+  indicator:
+    ratio:
+      errors:
+        metric: beacon_engine_requests_total{job="teku", outcome="error", method=~"forkchoice_updated.*|new_payload.*"}
+      total:
+        metric: beacon_engine_requests_total{job="teku", method=~"forkchoice_updated.*|new_payload.*"}
+  alerting:
+    name: EngineApiErrorBudgetBurn
+---
+# The remote validator client: 99% of its attestation and block duties succeed.
+# Misses during a planned key move or a database cut spend this budget, which
+# is the point: the cost of a change shows up as a number.
+apiVersion: pyrra.dev/v1alpha1
+kind: ServiceLevelObjective
+metadata:
+  name: remote-vc-duties
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  description: duties of the web3signer-backed validator client (keys 48-63)
+  target: "99"
+  window: 7d
+  indicator:
+    ratio:
+      errors:
+        metric: validator_duties_performed_total{job="remote-vc", result="failed", type=~"attestation|block"}
+      total:
+        metric: validator_duties_performed_total{job="remote-vc", type=~"attestation|block"}
+  alerting:
+    name: RemoteVcDutyErrorBudgetBurn
