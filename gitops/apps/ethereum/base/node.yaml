@@ -110,6 +110,9 @@ spec:
             - --ee-jwt-secret-file=/jwt/jwt.hex
             # single-node chain: produce blocks with no peers
             - --Xstartup-target-peer-count=0
+            # lets validator clients ask whether their keys were live in the
+            # last epochs: the basis of doppelganger detection
+            - --beacon-liveness-tracking-enabled=true
             - --validators-proposer-default-fee-recipient=0x123463a4B065722E99115D6c222f267d9cABb524
             - --rest-api-enabled=true
             - --rest-api-interface=0.0.0.0

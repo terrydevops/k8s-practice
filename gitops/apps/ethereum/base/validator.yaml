@@ -8,7 +8,10 @@
 # No PodDisruptionBudget on purpose: with one replica it would block every
 # node drain. A minute of missed duties during a drain costs less.
 #
-# Keys: prysm's built-in interop keys (devnet only, never real funds).
+# Keys: prysm's built-in interop keys 0-47 (devnet only, never real funds).
+# Keys 48-63 sign through web3signer (remote-signer.yaml). Moving them was
+# stop-first: this client dropped them in one commit, the remote client
+# started in the next, behind a doppelganger check.
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -39,7 +42,7 @@ spec:
             - --chain-config-file=/genesis/config.yaml
             - --enable-beacon-rest-api
             - --beacon-rest-api-provider=http://node:5051
-            - --interop-num-validators=64
+            - --interop-num-validators=48
             - --interop-start-index=0
             - --suggested-fee-recipient=0x123463a4B065722E99115D6c222f267d9cABb524
             - --accept-terms-of-use

@@ -97,3 +97,22 @@ resource "kubernetes_secret" "grafana_admin" {
     admin-password = random_password.grafana_admin.result
   }
 }
+
+# Bootstrap secret: the web3signer slashing-protection database login. Same
+# pattern as Grafana's. The namespace belongs to ArgoCD (the apps
+# ApplicationSet creates it), so this only adds a Secret into it.
+resource "random_password" "slashing_db" {
+  length  = 32
+  special = false
+}
+
+resource "kubernetes_secret" "slashing_db" {
+  metadata {
+    name      = "slashing-db"
+    namespace = "ethereum-local-app"
+  }
+  data = {
+    username = "web3signer"
+    password = random_password.slashing_db.result
+  }
+}
