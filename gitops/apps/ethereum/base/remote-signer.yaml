@@ -337,5 +337,8 @@ spec:
     - from:
         - podSelector:
             matchLabels: { app.kubernetes.io/name: web3signer }
+        # the CloudNativePG import reads the old database once (slashing-pg.yaml)
+        - podSelector:
+            matchLabels: { cnpg.io/cluster: slashing-pg }
       ports:
         - { port: 5432 }

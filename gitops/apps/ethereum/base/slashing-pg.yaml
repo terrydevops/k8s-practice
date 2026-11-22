@@ -1,0 +1,95 @@
+# The slashing-protection database on CloudNativePG.
+#
+# Why synchronous replication: a signature is only safe if its record
+# survives a failover. With async replication a failover can lose the last
+# records, which is the same as restoring an old backup: web3signer forgets
+# what it signed and may sign a conflicting message.
+#
+#   3 instances: one primary, two synchronous standbys, "any 1" must confirm,
+#   so losing one standby does not block writes.
+#   dataDurability: required: with no healthy sync standby, writes block
+#   rather than quietly going async. web3signer then stops signing, the safe
+#   direction for slashing protection.
+#   failoverQuorum: a standby is promoted only when a quorum says it has
+#   every committed write.
+#
+# Bootstrapped by importing the old single-instance database while all
+# signing was stopped (web3signer at 0 replicas), so the snapshot is complete.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: slashing-pg
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  instances: 3
+  # same version as the database it imports from (postgres:17.11); a major
+  # upgrade is a separate change, not mixed into a move
+  imageName: ghcr.io/cloudnative-pg/postgresql:17.11
+  postgresql:
+    synchronous:
+      method: any
+      number: 1
+      dataDurability: required
+      failoverQuorum: true
+  bootstrap:
+    initdb:
+      database: web3signer
+      owner: web3signer
+      secret: { name: slashing-db }
+      import:
+        type: microservice
+        databases: ["web3signer"]
+        source:
+          externalCluster: old-slashing-db
+  externalClusters:
+    - name: old-slashing-db
+      connectionParameters:
+        host: slashing-db
+        user: web3signer
+        dbname: web3signer
+        sslmode: disable
+      password: { name: slashing-db, key: password }
+  storage:
+    size: 1Gi
+  # one instance per node where possible
+  affinity:
+    enablePodAntiAffinity: true
+    topologyKey: kubernetes.io/hostname
+  monitoring:
+    enablePodMonitor: true
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 512Mi }
+---
+# Who may reach the new database pods.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: slashing-pg
+spec:
+  podSelector:
+    matchLabels: { cnpg.io/cluster: slashing-pg }
+  policyTypes: ["Ingress"]
+  ingress:
+    # web3signer, and the instances replicating among themselves
+    - from:
+        - podSelector:
+            matchLabels: { app.kubernetes.io/name: web3signer }
+        - podSelector:
+            matchLabels: { cnpg.io/cluster: slashing-pg }
+      ports:
+        - { port: 5432 }
+    # the operator talks to each instance (status on 8000, SQL on 5432)
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: cnpg-system }
+      ports:
+        - { port: 8000 }
+        - { port: 5432 }
+    # Prometheus scrapes the instance exporter
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: monitoring }
+      ports:
+        - { port: 9187 }
