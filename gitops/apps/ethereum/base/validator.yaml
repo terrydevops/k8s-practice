@@ -71,6 +71,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: validator
+  labels: { app.kubernetes.io/name: validator }   # ServiceMonitors select Services by these
 spec:
   clusterIP: None
   selector: { app.kubernetes.io/name: validator }

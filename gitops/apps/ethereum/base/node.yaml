@@ -162,6 +162,7 @@ apiVersion: v1
 kind: Service
 metadata:
   name: node
+  labels: { app.kubernetes.io/name: node }   # ServiceMonitors select Services by these
 spec:
   clusterIP: None   # headless: stable DNS per replica (node-0.node)
   selector: { app.kubernetes.io/name: node }
