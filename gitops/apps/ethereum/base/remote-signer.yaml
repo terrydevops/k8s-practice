@@ -1,0 +1,339 @@
+# Remote signing for interop keys 48-63: the Consensys Staking shape.
+#
+#   remote-vc (teku validator client, 1 replica)
+#        │ sign requests
+#   web3signer ×2  (all active, no leader)
+#        │ check, then record
+#   slashing-db (PostgreSQL, one database shared by every signer)
+#
+# Web3Signer docs: several instances may share one slashing database; it
+# serialises conflicting requests. Separate databases per signer are the
+# setup that can double-sign. If the database is down, signing fails closed.
+#
+# Keys never touch git: interop keys are derived from their index, so an init
+# container computes them at start into a memory-backed volume. Real keys
+# would come from Vault, AWS Secrets Manager or Azure Key Vault.
+#
+# Moving keys here was stop-first (see validator.yaml), and the remote VC runs
+# doppelganger detection: for 2 epochs it checks the keys are not live
+# elsewhere before it signs. A production migration also imports the
+# EIP-3076 slashing-protection history from the old client; not done here.
+
+# ---- slashing-protection database ------------------------------------------
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: slashing-db
+spec:
+  serviceName: slashing-db
+  replicas: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: slashing-db }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: slashing-db }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999          # the postgres user in the image
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: postgres
+          image: postgres:17.11
+          env:
+            - { name: POSTGRES_DB, value: web3signer }
+            - name: POSTGRES_USER
+              valueFrom: { secretKeyRef: { name: slashing-db, key: username } }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: slashing-db, key: password } }
+            - { name: PGDATA, value: /var/lib/postgresql/data/pgdata }
+          ports:
+            - { name: postgres, containerPort: 5432 }
+          readinessProbe:
+            exec: { command: ["sh", "-c", "pg_isready -U \"$POSTGRES_USER\" -d web3signer"] }
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { memory: 512Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/postgresql/data }
+            - { name: run, mountPath: /var/run/postgresql }
+      volumes:
+        - name: run
+          emptyDir: {}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests: { storage: 1Gi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: slashing-db
+  labels: { app.kubernetes.io/name: slashing-db }
+spec:
+  selector: { app.kubernetes.io/name: slashing-db }
+  ports:
+    - { name: postgres, port: 5432 }
+---
+# ---- web3signer --------------------------------------------------------------
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web3signer
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app.kubernetes.io/name: web3signer }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: web3signer }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999          # the web3signer user in the image
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile: { type: RuntimeDefault }
+      # one signer per node where possible: losing a node keeps one signing
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels: { app.kubernetes.io/name: web3signer }
+      initContainers:
+        # interop key i = sha256(i as 32-byte little-endian) mod the BLS curve
+        # order; written as web3signer "file-raw" key configs
+        - name: keys
+          image: python:3.13.13-alpine3.22
+          command:
+            - python3
+            - -c
+            - |
+              import hashlib
+              ORDER = 52435875175126190479447740508185965837690552500527637822603658699938581184513
+              for i in range(48, 64):
+                  k = int.from_bytes(hashlib.sha256(i.to_bytes(32, "little")).digest(), "little") % ORDER
+                  with open(f"/keys/interop-{i}.yaml", "w") as f:
+                      f.write(f'type: "file-raw"\nkeyType: "BLS"\nprivateKey: "0x{k:064x}"\n')
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: keys, mountPath: /keys }
+        # schema migrations ship inside the web3signer image: copy them from
+        # the same image that runs, so the schema always matches the version
+        - name: migrations
+          image: consensys/web3signer:26.10.2
+          command: ["sh", "-c", "cp -r /opt/web3signer/migrations/postgresql/. /migrations/"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: migrations, mountPath: /migrations }
+        - name: flyway
+          image: flyway/flyway:13.12.0
+          args:
+            - -url=jdbc:postgresql://slashing-db:5432/web3signer
+            - -user=$(DB_USER)
+            - -password=$(DB_PASSWORD)
+            - -locations=filesystem:/migrations
+            - -connectRetries=30
+            - migrate
+          env:
+            - name: DB_USER
+              valueFrom: { secretKeyRef: { name: slashing-db, key: username } }
+            - name: DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: slashing-db, key: password } }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: migrations, mountPath: /migrations, readOnly: true }
+      containers:
+        - name: web3signer
+          image: consensys/web3signer:26.10.2
+          env:
+            - { name: JAVA_OPTS, value: "-Xmx512m" }
+            - name: DB_USER
+              valueFrom: { secretKeyRef: { name: slashing-db, key: username } }
+            - name: DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: slashing-db, key: password } }
+          args:
+            - --key-store-path=/keys
+            - --http-listen-host=0.0.0.0
+            - --http-host-allowlist=*
+            - --metrics-enabled
+            - --metrics-host=0.0.0.0
+            - --metrics-port=9001
+            - --metrics-host-allowlist=*
+            - eth2
+            - --network=/genesis/config.yaml
+            - --slashing-protection-enabled=true
+            - --slashing-protection-db-url=jdbc:postgresql://slashing-db:5432/web3signer
+            - --slashing-protection-db-username=$(DB_USER)
+            - --slashing-protection-db-password=$(DB_PASSWORD)
+            - --slashing-protection-pruning-enabled=true
+          ports:
+            - { name: http, containerPort: 9000 }
+            - { name: metrics, containerPort: 9001 }
+          # reports key loading and slashing-database reachability
+          readinessProbe:
+            httpGet: { path: /healthcheck, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: { port: http }
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 100m, memory: 512Mi }
+            limits: { memory: 1Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: keys, mountPath: /keys, readOnly: true }
+            - { name: genesis, mountPath: /genesis, readOnly: true }
+      volumes:
+        - name: keys
+          emptyDir: { medium: Memory, sizeLimit: 1Mi }
+        - name: migrations
+          emptyDir: { sizeLimit: 8Mi }
+        - name: genesis
+          configMap: { name: genesis }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web3signer
+  labels: { app.kubernetes.io/name: web3signer }
+spec:
+  selector: { app.kubernetes.io/name: web3signer }
+  ports:
+    - { name: http, port: 9000 }
+    - { name: metrics, port: 9001 }
+---
+# ---- remote validator client -------------------------------------------------
+# One replica, StatefulSet, for the same reason as the prysm client.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: remote-vc
+spec:
+  serviceName: remote-vc
+  replicas: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: remote-vc }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: remote-vc }
+    spec:
+      terminationGracePeriodSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: teku
+          image: consensys/teku:26.9.1
+          env:
+            - { name: JAVA_OPTS, value: "-Xmx512m" }
+          args:
+            - validator-client
+            - --log-destination=CONSOLE
+            - --network=/genesis/config.yaml
+            - --data-base-path=/data
+            # a list: the first is primary, the rest are failovers
+            - --beacon-node-api-endpoints=http://node:5051
+            - --validators-external-signer-url=http://web3signer:9000
+            - --validators-external-signer-public-keys=external-signer
+            # waits 2 epochs, checking the keys are not live anywhere else
+            - --doppelganger-detection-enabled=true
+            - --validators-proposer-default-fee-recipient=0x123463a4B065722E99115D6c222f267d9cABb524
+            - --metrics-enabled=true
+            - --metrics-interface=0.0.0.0
+            - --metrics-host-allowlist=*
+            - --metrics-port=8008
+          ports:
+            - { name: vc-metrics, containerPort: 8008 }
+          resources:
+            requests: { cpu: 100m, memory: 512Mi }
+            limits: { memory: 1Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: genesis, mountPath: /genesis, readOnly: true }
+      volumes:
+        - name: genesis
+          configMap: { name: genesis }
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests: { storage: 1Gi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: remote-vc
+  labels: { app.kubernetes.io/name: remote-vc }
+spec:
+  clusterIP: None
+  selector: { app.kubernetes.io/name: remote-vc }
+  ports:
+    - { name: vc-metrics, port: 8008 }
+---
+# ---- who may talk to whom ---------------------------------------------------
+# Only the remote VC reaches the signer; only the signer reaches the database.
+# Prometheus (monitoring namespace) may scrape the metrics port.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: web3signer
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: web3signer }
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: { app.kubernetes.io/name: remote-vc }
+      ports:
+        - { port: 9000 }
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: monitoring }
+      ports:
+        - { port: 9001 }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: slashing-db
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: slashing-db }
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: { app.kubernetes.io/name: web3signer }
+      ports:
+        - { port: 5432 }

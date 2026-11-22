@@ -35,10 +35,30 @@ spec:
       relabelings:
         - { targetLabel: job, replacement: prysm-validator }
 ---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: remote-signing
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  selector:
+    matchExpressions:
+      - { key: app.kubernetes.io/name, operator: In, values: [web3signer, remote-vc] }
+  endpoints:
+    - port: metrics
+      interval: 15s
+      relabelings:
+        - { targetLabel: job, replacement: web3signer }
+    - port: vc-metrics
+      interval: 15s
+      relabelings:
+        - { targetLabel: job, replacement: remote-vc }
+---
 # Rules copied from eth-practice monitoring/metrics/prometheus/alerts.yml
 # (groups chain, teku, besu), limited to the components that run here.
 # Left out on purpose: BesuNoPeers and CLPeersZero (a one-node devnet has no
-# peers by design), and the geth, lighthouse, web3signer and gateway rules.
+# peers by design), and the geth, lighthouse and gateway rules.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:
@@ -51,7 +71,7 @@ spec:
       rules:
         # a dead validator client stalls the chain about 2 minutes later
         - alert: NodeDown
-          expr: up{job=~"besu|teku|prysm-validator"} == 0
+          expr: up{job=~"besu|teku|prysm-validator|web3signer|remote-vc"} == 0
           for: 1m
           labels: { severity: page }
           annotations:
@@ -131,3 +151,37 @@ spec:
           labels: { severity: ticket }
           annotations:
             summary: "besu JVM heap above 90% of its -Xmx ceiling"
+    # from eth-practice group remote-signing
+    - name: remote-signing
+      rules:
+        - alert: SlashingProtectionTriggered
+          expr: increase(eth2_slashingprotection_prevented_signings_total[5m]) > 0
+          labels: { severity: page }
+          annotations:
+            summary: "web3signer refused a signature: a double-sign was attempted"
+        - alert: SigningLatencyHigh
+          expr: >
+            rate(signing_bls_signing_duration_sum[5m])
+            / rate(signing_bls_signing_duration_count[5m]) > 0.5
+          for: 5m
+          labels: { severity: ticket }
+          annotations:
+            summary: "web3signer BLS signing average above 500ms"
+        - alert: RemoteVcEventStreamFlapping
+          expr: increase(validator_event_stream_disconnections_total{job="remote-vc"}[10m]) > 3
+          labels: { severity: ticket }
+          annotations:
+            summary: "remote VC keeps losing the beacon node event stream"
+        # Fixed from eth-practice: sum() drops every label and the loaded-keys
+        # metric keeps job/instance, so a plain "and" matched nothing and the
+        # alert could not fire. "and on()" matches on no labels.
+        # The for: covers the doppelganger wait (2 epochs, ~13 min) after a start.
+        - alert: RemoteVcDutiesStalled
+          expr: >
+            sum(increase(validator_duties_performed_total{job="remote-vc"}[15m])) == 0
+            and on()
+            max(signing_signers_loaded_count{job="web3signer"}) > 0
+          for: 5m
+          labels: { severity: page }
+          annotations:
+            summary: "remote VC performed no duties in 15 minutes while web3signer has keys loaded"

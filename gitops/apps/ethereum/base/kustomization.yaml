@@ -7,6 +7,7 @@ resources:
   - validator.yaml
   - monitoring.yaml
   - slo.yaml
+  - remote-signer.yaml
 # Grafana's sidecar loads any ConfigMap labelled grafana_dashboard=1, from any
 # namespace. Dashboards from eth-practice monitoring/grafana/dashboards; the
 # two upstream "full" boards get their own ConfigMap (1 MB limit per ConfigMap).
@@ -17,6 +18,7 @@ configMapGenerator:
       - dashboards/teku.json
       - dashboards/validator.json
       - dashboards/slo.json
+      - dashboards/web3signer.json
     options:
       disableNameSuffixHash: true
       labels: { grafana_dashboard: "1" }
