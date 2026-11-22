@@ -43,8 +43,10 @@ spec:
             - { name: rpc, containerPort: 8548 }
             - { name: stats, containerPort: 8406 }
             - { name: metrics, containerPort: 8405 }
+          # not the rpc port: a bare TCP connect there is logged and counted
+          # as a 400 "BADREQ" every probe, polluting the gateway's own metrics
           readinessProbe:
-            tcpSocket: { port: rpc }
+            tcpSocket: { port: metrics }
             periodSeconds: 10
           resources:
             requests: { cpu: 50m, memory: 32Mi }
