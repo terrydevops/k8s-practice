@@ -9,6 +9,7 @@ configMapGenerator:
     files:
       - genesis/config.yaml
       - genesis/besu-genesis.json
+      - genesis/geth-genesis.json
       - genesis/genesis.ssz.gz
 # kind's default StorageClass ("standard", local-path) needs no patch here.
 # An eks overlay would set storageClassName: gp3 on both volumeClaimTemplates.

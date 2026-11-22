@@ -55,6 +55,26 @@ spec:
       relabelings:
         - { targetLabel: job, replacement: remote-vc }
 ---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: archive
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  selector:
+    matchLabels: { app.kubernetes.io/name: archive }
+  endpoints:
+    - port: el-metrics
+      path: /debug/metrics/prometheus   # geth's path
+      interval: 15s
+      relabelings:
+        - { targetLabel: job, replacement: geth }
+    - port: cl-metrics
+      interval: 15s
+      relabelings:
+        - { targetLabel: job, replacement: lighthouse }
+---
 # Rules copied from eth-practice monitoring/metrics/prometheus/alerts.yml
 # (groups chain, teku, besu), limited to the components that run here.
 # Left out on purpose: BesuNoPeers and CLPeersZero (a one-node devnet has no
@@ -69,9 +89,36 @@ spec:
   groups:
     - name: chain
       rules:
+        # from eth-practice: the archive pair trails the validating pair
+        - alert: ArchiveNodeLagging
+          expr: (max(ethereum_blockchain_height{job="besu"}) - max(chain_head_block{job="geth"})) > 5
+          for: 2m
+          labels: { severity: page }
+          annotations:
+            summary: "archive node >5 blocks behind the validating node"
+            description: "historical queries are returning stale state"
+        - alert: ArchiveNodeDown
+          expr: up{job="geth"} == 0
+          for: 1m
+          labels: { severity: page }
+          annotations:
+            summary: "archive node is not being scraped (down or unreachable)"
+        # from eth-practice: lighthouse is connected but blocks do not reach it
+        # over gossip (the 10/18 half-configured peering). teku proposes every
+        # slot here, so a healthy ratio is about 1.
+        - alert: LighthouseGossipBlocksMissing
+          expr: >
+            sum(increase(gossipsub_topic_msg_recv_counts_total{job="lighthouse",hash=~".*/beacon_block/.*"}[10m]))
+            /
+            clamp_min(max(delta(slotclock_present_slot{job="lighthouse"}[10m])), 1)
+            < 0.5
+          for: 10m
+          labels: { severity: ticket }
+          annotations:
+            summary: "lighthouse received {{ $value | humanizePercentage }} of blocks over gossip in 10 minutes"
         # a dead validator client stalls the chain about 2 minutes later
         - alert: NodeDown
-          expr: up{job=~"besu|teku|prysm-validator|web3signer|remote-vc"} == 0
+          expr: up{job=~"besu|teku|lighthouse|prysm-validator|web3signer|remote-vc"} == 0
           for: 1m
           labels: { severity: page }
           annotations:

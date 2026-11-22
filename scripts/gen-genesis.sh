@@ -29,6 +29,8 @@ cp "$work/cl-config.yaml" "$OUT/config.yaml"
 # 2.7 MB raw, mostly zeros: gzipped to fit a ConfigMap (1 MB limit).
 # -n keeps the output byte-identical across runs of the same state.
 gzip -9 -n -c "$work/genesis.ssz" > "$OUT/genesis.ssz.gz"
+# geth reads prysmctl's EL genesis as it is (the archive pair runs geth)
+cp "$work/genesis.json" "$OUT/geth-genesis.json"
 # besu flavour of the EL genesis, same derivation as eth-practice
 python3 - "$work/genesis.json" "$OUT/besu-genesis.json" <<'PY'
 import json, sys

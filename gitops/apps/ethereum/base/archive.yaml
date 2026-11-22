@@ -1,0 +1,215 @@
+# The second beacon pair: geth (archive) + lighthouse, from eth-practice.
+#
+# Why a second pair:
+# - Failover: both validator clients list node and archive as beacon nodes,
+#   first one primary. The kill drill showed one pair down = chain down.
+# - Client diversity: besu/teku and geth/lighthouse. A bug in one client
+#   family cannot stop every validator.
+# - Archive: every historical state is queryable (RPC).
+#
+# Peering, with the eth-practice lessons:
+# - Addresses are pod IPs, found at start from node-0's own APIs (besu
+#   net_enode, teku /eth/v1/node/identity); node advertises its pod IP.
+# - No explicit/trusted peering at all. In eth-practice lighthouse set teku as
+#   a trusted peer, which made teku an explicit gossipsub peer from one side
+#   only; it rejected GRAFTs and blocks stopped flowing. Here lighthouse just
+#   dials teku and both sit in the normal gossip mesh.
+# - Geth's built-in bootnodes are mainnet's: the generated config replaces them.
+# - No checkpoint sync: an archive geth must execute every block from genesis,
+#   so lighthouse syncs from genesis and hands geth each block in order.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: archive
+spec:
+  serviceName: archive
+  replicas: 1
+  podManagementPolicy: Parallel
+  selector:
+    matchLabels: { app.kubernetes.io/name: archive }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: archive }
+    spec:
+      terminationGracePeriodSeconds: 120
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      # not on the same node as the first pair: losing a node keeps one pair
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels: { app.kubernetes.io/name: node }
+      initContainers:
+        # JWT, lighthouse's testnet dir, and the peer addresses of node-0
+        - name: prepare
+          image: busybox:1.37.0
+          command:
+            - sh
+            - -c
+            - |
+              set -e
+              head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n' > /jwt/jwt.hex
+              cp /genesis/config.yaml /testnet/config.yaml
+              gunzip -c /genesis/genesis.ssz.gz > /testnet/genesis.ssz
+              echo 0 > /testnet/deposit_contract_block.txt
+              until enode=$(wget -qO- --header 'content-type: application/json' \
+                    --post-data '{"jsonrpc":"2.0","method":"net_enode","params":[],"id":1}' \
+                    http://node-0.node:8545 | sed -n 's/.*"result":"\([^"]*\)".*/\1/p') && [ -n "$enode" ]; do
+                echo "waiting for besu"; sleep 5
+              done
+              until id=$(wget -qO- http://node-0.node:5051/eth/v1/node/identity) && [ -n "$id" ]; do
+                echo "waiting for teku"; sleep 5
+              done
+              enr=$(echo "$id" | sed -n 's/.*"enr":"\([^"]*\)".*/\1/p')
+              peer=$(echo "$id" | sed -n 's/.*"peer_id":"\([^"]*\)".*/\1/p')
+              printf '[Node.P2P]\nBootstrapNodes = ["%s"]\nBootstrapNodesV5 = []\nStaticNodes = ["%s"]\n' "$enode" "$enode" > /peers/geth.toml
+              echo "$enr" > /peers/enr
+              echo "/dns4/node-0.node/tcp/9000/p2p/$peer" > /peers/multiaddr
+              cat /peers/geth.toml /peers/multiaddr
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: jwt, mountPath: /jwt }
+            - { name: testnet, mountPath: /testnet }
+            - { name: peers, mountPath: /peers }
+            - { name: genesis, mountPath: /genesis, readOnly: true }
+        - name: geth-init
+          image: ethereum/client-go:v1.17.5
+          command:
+            - sh
+            - -c
+            - '[ -d /data/geth/geth/chaindata ] && echo "already initialised" || exec geth --datadir=/data/geth --state.scheme=hash init /genesis/geth-genesis.json'
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: genesis, mountPath: /genesis, readOnly: true }
+      containers:
+        - name: geth
+          image: ethereum/client-go:v1.17.5
+          env:
+            - name: POD_IP
+              valueFrom: { fieldRef: { fieldPath: status.podIP } }
+          args:
+            - --datadir=/data/geth
+            - --config=/peers/geth.toml
+            - --networkid=32382
+            - --nat=extip:$(POD_IP)
+            - --gcmode=archive
+            - --state.scheme=hash
+            - --syncmode=full
+            - --history.transactions=0
+            - --http
+            - --http.addr=0.0.0.0
+            - --http.vhosts=*
+            - --http.api=eth,net,web3,debug,txpool
+            - --authrpc.addr=127.0.0.1
+            - --authrpc.jwtsecret=/jwt/jwt.hex
+            - --metrics
+            - --metrics.addr=0.0.0.0
+            - --metrics.port=6060
+          ports:
+            - { name: rpc, containerPort: 8545 }
+            - { name: el-metrics, containerPort: 6060 }
+          startupProbe:
+            tcpSocket: { port: rpc }
+            periodSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            tcpSocket: { port: rpc }
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 250m, memory: 1Gi }
+            limits: { memory: 3Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: jwt, mountPath: /jwt, readOnly: true }
+            - { name: peers, mountPath: /peers, readOnly: true }
+        - name: lighthouse
+          image: sigp/lighthouse:v8.2.2
+          env:
+            - { name: HOME, value: /data/lighthouse }
+          command:
+            - sh
+            - -c
+            - |
+              exec lighthouse bn \
+                --testnet-dir=/testnet \
+                --datadir=/data/lighthouse \
+                --boot-nodes="$(cat /peers/enr)" \
+                --libp2p-addresses="$(cat /peers/multiaddr)" \
+                --execution-endpoint=http://localhost:8551 \
+                --execution-jwt=/jwt/jwt.hex \
+                --port=9000 \
+                --disable-upnp \
+                --disable-packet-filter \
+                --enable-private-discovery \
+                --target-peers=4 \
+                --http --http-address=0.0.0.0 --http-port=5052 \
+                --metrics --metrics-address=0.0.0.0 --metrics-port=5054 \
+                --validator-monitor-auto
+          ports:
+            - { name: rest, containerPort: 5052 }
+            - { name: cl-metrics, containerPort: 5054 }
+          startupProbe:
+            tcpSocket: { port: rest }
+            periodSeconds: 5
+            failureThreshold: 60
+          # 200 synced, 206 syncing; still counts as up
+          readinessProbe:
+            httpGet: { path: /eth/v1/node/health, port: rest }
+            periodSeconds: 10
+          resources:
+            requests: { cpu: 250m, memory: 1Gi }
+            limits: { memory: 3Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: data, mountPath: /data }
+            - { name: jwt, mountPath: /jwt, readOnly: true }
+            - { name: testnet, mountPath: /testnet, readOnly: true }
+            - { name: peers, mountPath: /peers, readOnly: true }
+      volumes:
+        - name: jwt
+          emptyDir: { medium: Memory, sizeLimit: 1Mi }
+        - name: testnet
+          emptyDir: { sizeLimit: 16Mi }
+        - name: peers
+          emptyDir: { sizeLimit: 1Mi }
+        - name: genesis
+          configMap: { name: genesis }
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        resources:
+          requests: { storage: 20Gi }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: archive
+  labels: { app.kubernetes.io/name: archive }
+spec:
+  clusterIP: None
+  selector: { app.kubernetes.io/name: archive }
+  ports:
+    - { name: rpc, port: 8545 }
+    - { name: rest, port: 5052 }
+    - { name: el-metrics, port: 6060 }
+    - { name: cl-metrics, port: 5054 }

@@ -5,6 +5,7 @@ labels:
 resources:
   - node.yaml
   - validator.yaml
+  - archive.yaml
   - monitoring.yaml
   - slo.yaml
   - slo-pyrra.yaml

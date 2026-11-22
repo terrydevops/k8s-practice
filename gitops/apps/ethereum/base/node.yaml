@@ -59,7 +59,12 @@ spec:
           image: hyperledger/besu:26.8.1
           env:
             - { name: BESU_OPTS, value: "-Xmx1g" }
+            - name: POD_IP
+              valueFrom: { fieldRef: { fieldPath: status.podIP } }
           args:
+            # advertise the pod IP to peers (default is 127.0.0.1, which a peer
+            # cannot dial; eth-practice hit the same with container IPs)
+            - --p2p-host=$(POD_IP)
             - --data-path=/data/besu
             - --genesis-file=/genesis/besu-genesis.json
             - --sync-mode=FULL
@@ -98,8 +103,11 @@ spec:
           image: consensys/teku:26.9.1
           env:
             - { name: JAVA_OPTS, value: "-Xmx1g" }
+            - name: POD_IP
+              valueFrom: { fieldRef: { fieldPath: status.podIP } }
           args:
             - --log-destination=CONSOLE
+            - --p2p-advertised-ip=$(POD_IP)
             - --data-base-path=/data/teku
             - --network=/genesis/config.yaml
             - --initial-state=/beacon-genesis/genesis.ssz
