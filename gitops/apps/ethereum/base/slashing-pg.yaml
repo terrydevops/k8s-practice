@@ -93,3 +93,37 @@ spec:
             matchLabels: { kubernetes.io/metadata.name: monitoring }
       ports:
         - { port: 9187 }
+---
+# What the database state means for signing. With "any 1" synchronous and
+# durability required: one standby lost is a ticket (still durable); none left
+# means writes block, so web3signer has stopped signing slashable messages.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: slashing-db
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  groups:
+    - name: slashing-db
+      rules:
+        # count() over nothing is empty, not 0: "or vector(0)" makes "no primary"
+        # a 0 that can match (without it this alert could never fire)
+        - alert: SlashingDbNoWritablePrimary
+          expr: (count(cnpg_pg_replication_in_recovery{pod=~"slashing-pg-.*"} == 0) or vector(0)) == 0
+          for: 1m
+          labels: { severity: page }
+          annotations:
+            summary: "slashing database has no writable primary: web3signer cannot record, so blocks and attestations are not signed"
+        - alert: SlashingDbNoSyncStandby
+          expr: max(cnpg_pg_replication_streaming_replicas{pod=~"slashing-pg-.*"}) == 0
+          for: 2m
+          labels: { severity: page }
+          annotations:
+            summary: "no synchronous standby: commits block, web3signer has stopped signing slashable messages"
+        - alert: SlashingDbStandbyMissing
+          expr: max(cnpg_pg_replication_streaming_replicas{pod=~"slashing-pg-.*"}) < 2
+          for: 10m
+          labels: { severity: ticket }
+          annotations:
+            summary: "slashing database runs with one standby: still durable, one more loss stops signing"

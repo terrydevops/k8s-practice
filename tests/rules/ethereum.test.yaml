@@ -7,6 +7,7 @@
 rule_files:
   - default-ethereum.yaml
   - default-ethereum-slo.yaml
+  - default-slashing-db.yaml
 
 evaluation_interval: 1m
 
@@ -113,3 +114,51 @@ tests:
           - exp_labels: { severity: ticket }
             exp_annotations:
               summary: "finalized epoch has not advanced in 15 minutes"
+
+  # Slashing database: one standby gone is a ticket, none left is a page.
+  - name: slashing db loses standbys
+    interval: 1m
+    input_series:
+      - series: 'cnpg_pg_replication_streaming_replicas{pod="slashing-pg-2"}'
+        values: '2x5 1x15 0x10'
+      - series: 'cnpg_pg_replication_in_recovery{pod="slashing-pg-2"}'
+        values: '0x30'
+    alert_rule_test:
+      - eval_time: 18m
+        alertname: SlashingDbStandbyMissing
+        exp_alerts:
+          - exp_labels: { severity: ticket }
+            exp_annotations:
+              summary: "slashing database runs with one standby: still durable, one more loss stops signing"
+      - eval_time: 18m
+        alertname: SlashingDbNoSyncStandby
+        exp_alerts: []
+      - eval_time: 25m
+        alertname: SlashingDbNoSyncStandby
+        exp_alerts:
+          - exp_labels: { severity: page }
+            exp_annotations:
+              summary: "no synchronous standby: commits block, web3signer has stopped signing slashable messages"
+
+  # Every instance in recovery (no primary, e.g. mid-failover gone wrong). The
+  # first version used count(...) == 0, which is empty when nothing matches and
+  # so never fired; this test fails on it.
+  - name: slashing db without a primary
+    interval: 1m
+    input_series:
+      - series: 'cnpg_pg_replication_in_recovery{pod="slashing-pg-1"}'
+        values: '0x3 1x10'
+      - series: 'cnpg_pg_replication_in_recovery{pod="slashing-pg-2"}'
+        values: '1x13'
+      - series: 'cnpg_pg_replication_streaming_replicas{pod="slashing-pg-1"}'
+        values: '2x13'
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: SlashingDbNoWritablePrimary
+        exp_alerts: []
+      - eval_time: 8m
+        alertname: SlashingDbNoWritablePrimary
+        exp_alerts:
+          - exp_labels: { severity: page }
+            exp_annotations:
+              summary: "slashing database has no writable primary: web3signer cannot record, so blocks and attestations are not signed"
