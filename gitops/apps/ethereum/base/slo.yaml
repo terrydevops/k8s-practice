@@ -24,11 +24,15 @@ spec:
     - name: slo-staking-recording
       interval: 15s
       rules:
+        # teku reports 0 expected for an epoch it has no data on (seen after
+        # the host slept). That is "unknown", not "all failed": the "> 0"
+        # filter drops those samples, so the windows below skip the gap
+        # instead of counting it as 0% effectiveness and paging for nothing.
         - record: slo:staking_participation:ratio
           expr: >
             sum(validator_performance_correct_target_count{job="teku"})
             /
-            clamp_min(sum(validator_performance_expected_attestations{job="teku"}), 1)
+            (sum(validator_performance_expected_attestations{job="teku"}) > 0)
         - record: slo:staking_participation:ratio_avg5m
           expr: avg_over_time(slo:staking_participation:ratio[5m])
         - record: slo:staking_participation:ratio_avg30m
