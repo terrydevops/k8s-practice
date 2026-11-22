@@ -1,0 +1,23 @@
+# Where alerts go: the local alert sink and its delivery alerts. The routing
+# itself (page / ticket, inhibition) is Alertmanager config, in the
+# kube-prometheus-stack values.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: alerting
+  namespace: argocd
+spec:
+  project: platform
+  source:
+    repoURL: git://k8s-practice-git/k8s-practice.git
+    targetRevision: main
+    path: gitops/platform/alerting
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: ["ServerSideApply=true"]
+    retry:
+      limit: 20
+      backoff: { duration: 15s, factor: 2, maxDuration: 3m }

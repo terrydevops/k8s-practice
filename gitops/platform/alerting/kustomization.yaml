@@ -1,0 +1,9 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: monitoring
+resources:
+  - alert-sink.yaml
+configMapGenerator:
+  - name: alert-sink
+    files:
+      - alert-sink.mjs

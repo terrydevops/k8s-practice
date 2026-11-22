@@ -46,6 +46,63 @@ spec:
             resources:
               requests: { cpu: 100m, memory: 512Mi }
         alertmanager:
+          # Routing from eth-practice. Two vocabularies meet here: our rules
+          # say page / ticket, the chart's default rules say critical /
+          # warning / info. critical pages, warning tickets, info is dropped.
+          config:
+            global:
+              resolve_timeout: 5m
+            route:
+              # one broken node produces one notification, not one per rule
+              group_by: ["alertname", "job", "namespace"]
+              group_wait: 30s
+              group_interval: 5m
+              repeat_interval: 4h
+              receiver: default
+              routes:
+                # dead man's switch: the always-firing Watchdog, every 5 minutes
+                - matchers: ['alertname = "Watchdog"']
+                  receiver: heartbeat
+                  group_wait: 0s
+                  group_interval: 1m
+                  repeat_interval: 5m
+                - matchers: ['severity =~ "page|critical"']
+                  receiver: page
+                  group_wait: 10s
+                  repeat_interval: 1h
+                - matchers: ['severity =~ "ticket|warning"']
+                  receiver: ticket
+                  group_wait: 5m
+                  repeat_interval: 24h
+                - matchers: ['severity = "info"']
+                  receiver: "null"
+            inhibit_rules:
+              # a node that is down also stops attesting and stalls its head:
+              # page for the cause, stay quiet about the symptoms
+              - source_matchers: ['alertname = "NodeDown"']
+                target_matchers: ['severity =~ "page|ticket"']
+                equal: ["job"]
+              # while the chain is stalled, every staking symptom is downstream
+              - source_matchers: ['alertname = "ChainStalled"']
+                target_matchers: ['alertname =~ "AttestationsStalling|StakingEffectiveness.*|FinalityStalled"']
+              # the chart's own rule: a critical hides the warning of the same alert
+              - source_matchers: ['severity = "critical"']
+                target_matchers: ['severity = "warning"']
+                equal: ["alertname", "namespace"]
+            receivers:
+              - name: "null"
+              - name: default
+                webhook_configs:
+                  - { url: "http://alert-sink.monitoring.svc:9099/alerts", send_resolved: true }
+              - name: page
+                webhook_configs:
+                  - { url: "http://alert-sink.monitoring.svc:9099/alerts?severity=page", send_resolved: true }
+              - name: ticket
+                webhook_configs:
+                  - { url: "http://alert-sink.monitoring.svc:9099/alerts?severity=ticket", send_resolved: true }
+              - name: heartbeat
+                webhook_configs:
+                  - { url: "http://alert-sink.monitoring.svc:9099/alerts?severity=heartbeat", send_resolved: false }
           alertmanagerSpec:
             resources:
               requests: { cpu: 10m, memory: 64Mi }
