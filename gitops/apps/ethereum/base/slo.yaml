@@ -1,0 +1,94 @@
+# SLOs for the devnet, from eth-practice monitoring/metrics/prometheus/slo-rules.yml.
+# Recording-rule names are kept, so the eth-practice SLO panels work unchanged.
+# Alerting is multi-window multi-burn-rate: a fast burn pages, a slow burn
+# opens a ticket, and neither fires on a single blip.
+#
+# Changed from eth-practice:
+# - Staking SLI. eth-practice used lighthouse's beacon_participation_* metrics
+#   (chain-wide). There is no lighthouse here, and teku's
+#   beacon_previous_epoch_participation_weight reads 0 in this setup. The SLI
+#   is now from the validator client itself: of our attestations expected in
+#   the last epoch, how many voted the correct target. That is our
+#   validators' own effectiveness, which is what a staking operator sells.
+# - Engine API SLO covers the one pair that runs here (teku -> besu).
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: ethereum-slo
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  groups:
+    # ---- staking effectiveness: 99% of expected attestations vote the correct target
+    - name: slo-staking-recording
+      interval: 15s
+      rules:
+        - record: slo:staking_participation:ratio
+          expr: >
+            sum(validator_performance_correct_target_count{job="prysm-validator"})
+            /
+            clamp_min(sum(validator_performance_expected_attestations{job="prysm-validator"}), 1)
+        - record: slo:staking_participation:ratio_avg5m
+          expr: avg_over_time(slo:staking_participation:ratio[5m])
+        - record: slo:staking_participation:ratio_avg30m
+          expr: avg_over_time(slo:staking_participation:ratio[30m])
+        - record: slo:staking_participation:ratio_avg1h
+          expr: avg_over_time(slo:staking_participation:ratio[1h])
+        - record: slo:staking_participation:ratio_avg6h
+          expr: avg_over_time(slo:staking_participation:ratio[6h])
+        # burn rate against the 1% error budget of a 99% target
+        - record: slo:staking_effectiveness_burn:rate5m
+          expr: (1 - slo:staking_participation:ratio_avg5m) / (1 - 0.99)
+        - record: slo:staking_effectiveness_burn:rate30m
+          expr: (1 - slo:staking_participation:ratio_avg30m) / (1 - 0.99)
+        - record: slo:staking_effectiveness_burn:rate1h
+          expr: (1 - slo:staking_participation:ratio_avg1h) / (1 - 0.99)
+        - record: slo:staking_effectiveness_burn:rate6h
+          expr: (1 - slo:staking_participation:ratio_avg6h) / (1 - 0.99)
+    - name: slo-staking-alerts
+      rules:
+        # 14.4x on 5m and 1h: at this pace the 30-day budget is gone in ~2 days
+        - alert: StakingEffectivenessFastBurn
+          expr: >
+            slo:staking_effectiveness_burn:rate5m > 14.4
+            and
+            slo:staking_effectiveness_burn:rate1h > 14.4
+          for: 2m
+          labels: { severity: page }
+          annotations:
+            summary: "attestation effectiveness fast burn (>14.4x budget of 99% SLO)"
+        - alert: StakingEffectivenessSlowBurn
+          expr: >
+            slo:staking_effectiveness_burn:rate30m > 6
+            and
+            slo:staking_effectiveness_burn:rate6h > 6
+          for: 15m
+          labels: { severity: ticket }
+          annotations:
+            summary: "attestation effectiveness slow burn (>6x budget of 99% SLO)"
+
+    # ---- engine API: 99.9% of every-slot calls from teku to besu succeed
+    - name: slo-engine-api-recording
+      interval: 15s
+      rules:
+        - record: slo:engine_success:ratio_rate5m:validating
+          expr: >
+            sum(rate(beacon_engine_requests_total{job="teku",outcome="success",method=~"forkchoice_updated.*|new_payload.*"}[5m]))
+            / clamp_min(sum(rate(beacon_engine_requests_total{job="teku",method=~"forkchoice_updated.*|new_payload.*"}[5m])), 0.001)
+        - record: slo:engine_success:ratio_rate1h:validating
+          expr: >
+            sum(rate(beacon_engine_requests_total{job="teku",outcome="success",method=~"forkchoice_updated.*|new_payload.*"}[1h]))
+            / clamp_min(sum(rate(beacon_engine_requests_total{job="teku",method=~"forkchoice_updated.*|new_payload.*"}[1h])), 0.001)
+        - record: slo:engine_budget_burn:rate5m:validating
+          expr: (1 - slo:engine_success:ratio_rate5m:validating) / (1 - 0.999)
+        - record: slo:engine_budget_burn:rate1h:validating
+          expr: (1 - slo:engine_success:ratio_rate1h:validating) / (1 - 0.999)
+    - name: slo-engine-api-alerts
+      rules:
+        - alert: EngineApiFastBurn
+          expr: >
+            slo:engine_budget_burn:rate5m:validating > 14.4 and slo:engine_budget_burn:rate1h:validating > 14.4
+          for: 2m
+          labels: { severity: page, pair: validating }
+          annotations:
+            summary: "engine API (teku->besu) fast-burning its 99.9% success budget"
