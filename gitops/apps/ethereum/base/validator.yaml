@@ -41,7 +41,8 @@ spec:
             - --datadir=/data
             - --chain-config-file=/genesis/config.yaml
             - --enable-beacon-rest-api
-            - --beacon-rest-api-provider=http://node:5051
+            # ordered failover: teku/besu first, lighthouse/geth when it is down
+            - --beacon-rest-api-provider=http://node:5051,http://archive:5052
             - --interop-num-validators=48
             - --interop-start-index=0
             - --suggested-fee-recipient=0x123463a4B065722E99115D6c222f267d9cABb524

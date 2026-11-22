@@ -192,7 +192,7 @@ spec:
             - --network=/genesis/config.yaml
             - --data-base-path=/data
             # a list: the first is primary, the rest are failovers
-            - --beacon-node-api-endpoints=http://node:5051
+            - --beacon-node-api-endpoints=http://node:5051,http://archive:5052
             - --validators-external-signer-url=http://web3signer:9000
             - --validators-external-signer-public-keys=external-signer
             # waits 2 epochs, checking the keys are not live anywhere else
