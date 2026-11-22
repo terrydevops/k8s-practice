@@ -15,6 +15,9 @@
 #   only; it rejected GRAFTs and blocks stopped flowing. Here lighthouse just
 #   dials teku and both sit in the normal gossip mesh.
 # - Geth's built-in bootnodes are mainnet's: the generated config replaces them.
+# - Teku goes into lighthouse's --boot-nodes twice: as its ENR (discovery) and
+#   as a multiaddr (a direct TCP dial). --libp2p-addresses is deprecated in
+#   lighthouse v8.2; on the rebuild after the Docker reset it never connected.
 # - No checkpoint sync: an archive geth must execute every block from genesis,
 #   so lighthouse syncs from genesis and hands geth each block in order.
 apiVersion: apps/v1
@@ -149,8 +152,7 @@ spec:
               exec lighthouse bn \
                 --testnet-dir=/testnet \
                 --datadir=/data/lighthouse \
-                --boot-nodes="$(cat /peers/enr)" \
-                --libp2p-addresses="$(cat /peers/multiaddr)" \
+                --boot-nodes="$(cat /peers/enr),$(cat /peers/multiaddr)" \
                 --execution-endpoint=http://localhost:8551 \
                 --execution-jwt=/jwt/jwt.hex \
                 --port=9000 \
