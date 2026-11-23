@@ -99,10 +99,10 @@ sys.stdout.write("0x%064x" % k)' "$i" |
     echo "wrote secret/$kvpath/interop-$first .. interop-$last"
     ;;
   reload-signers)
-    # port-forward, not the Service: the web3signer NetworkPolicy admits only
-    # the remote VC on 9000
+    # both signer groups. port-forward, not the Services: each group's
+    # NetworkPolicy admits only its own validator client on 9000
     port=19000
-    for p in $(kubectl -n "$APP_NS" get pods -l app.kubernetes.io/name=web3signer -o name); do
+    for p in $(kubectl -n "$APP_NS" get pods -l 'app.kubernetes.io/name in (web3signer,web3signer-prysm)' -o name); do
       kubectl -n "$APP_NS" port-forward "$p" "$port:9000" >/dev/null 2>&1 & pf=$!
       sleep 2
       curl -s -o /dev/null -w "$p reload: HTTP %{http_code}\n" -X POST "localhost:$port/reload" || true

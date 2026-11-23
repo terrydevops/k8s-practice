@@ -41,6 +41,10 @@ memory, never in git, on disk, or on a validator client.
 6. Alerts: Vault sealed or unreachable (web3signer cannot load keys at its
    next restart); drill: restart web3signer with Vault down.
 
+## Since
+
+- 2026-11-23: all 64 keys moved to Web3Signer, two signer groups (drill report D).
+
 ## Open after the first version
 
 - TLS on Vault's listener (cert-manager), web3signer pinning it.
