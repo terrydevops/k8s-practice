@@ -70,9 +70,12 @@ UIs: `scripts/ui.sh` port-forwards ArgoCD (8080), Grafana (3002), Prometheus
   minutes, a degraded app, and repeated sync failures.
 - **The Grafana admin login** comes from a Secret that Terraform creates in the
   gitops layer: generated, held in local state, never in git.
-- Left out on purpose: peer-count alerts (a one-node devnet has no peers), and
-  the kind-only noise (etcd, scheduler, controller-manager, kube-proxy targets,
-  the NTP sync rule).
+- **Second pair and RPC** (from eth-practice): geth and the eleven lighthouse
+  dashboards, the per-pair API, EL comparison, state growth and remote-signing
+  boards; peer-count, geth and validator-monitor alerts. Host, container,
+  Prometheus and Alertmanager alerts and boards come from kube-prometheus-stack.
+- Left out on purpose: the kind-only noise (etcd, scheduler,
+  controller-manager, kube-proxy targets, the NTP sync rule).
 - **SLOs** (`apps/ethereum/base/slo.yaml`): staking effectiveness 99% (correct
   target votes / expected, from teku's validator performance tracker) and
   engine API 99.9%, with multi-window burn-rate alerts. An epoch teku has no
@@ -125,9 +128,21 @@ slashing-pg (CloudNativePG: 1 primary + 2 sync standbys, one DB for every signer
 - Alerts in terms of signing: no writable primary, no sync standby (page),
   one standby missing (ticket).
 
+## Archive RPC (`apps/ethereum/base/rpc-gateway.yaml`)
+
+From eth-practice: haproxy in front of geth (API key per tenant, rate limits,
+debug_/trace_ on a capped pool, node-control methods refused), a freshness
+sidecar in its pod that weights geth by its lag behind besu, and a prober
+that measures availability, latency and correctness through the gateway.
+Tenant keys are a Secret made by Terraform. Known gap: with besu down the
+sidecar cannot measure and takes a healthy geth out (about 10 s in each kill
+drill).
+
 ## SLOs with Pyrra (`apps/ethereum/base/slo-pyrra.yaml`)
 
-Engine API (99.9%) and remote-VC duties (99%) are ServiceLevelObjectives;
+Engine API for both pairs (99.9%), remote-VC duties (99%), RPC availability
+(99.9%) and RPC latency (95% of point reads under 300 ms, traces under 10 s)
+are ServiceLevelObjectives;
 Pyrra generates their burn-rate rules, an alert when the SLI metric goes
 missing, and a UI (`localhost:9444`). Pyrra's ratio indicator needs counters,
 so the staking-effectiveness SLO (teku's per-epoch gauges) stays hand-written.
@@ -139,6 +154,12 @@ Started by hand, never synced automatically. Reports in `docs/drills/`:
 - **Kill the beacon pair**: pod Ready in 12 s, but 68 s without blocks.
   Ready is not working. Also showed `RemoteVcEventStreamFlapping` firing on a
   single restart; retuned and tested.
+- **Kill it again with a second pair**: no empty slot, but the chain split in
+  two (the restarted pair came back on a new IP and nobody dialed it); only
+  `CLPeersZero` noticed. Fixed so whichever pair restarts dials the other by
+  DNS name, plus a teku rate limit that kept dropping the catching-up
+  lighthouse and a geth discovery table that held the old IP. Verified: no
+  empty slot, no split, both links back within 36 s.
 - **Cut web3signer off its database** for 3 minutes: slashable messages
   (attestations, blocks) fail closed, the rest carry on, signing resumes by
   itself, 0 refused signatures.
