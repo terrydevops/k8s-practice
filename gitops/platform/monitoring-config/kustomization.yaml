@@ -2,7 +2,10 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
   - argocd.yaml
-# platform dashboards; the logs board is from eth-practice (filters on "service")
+# platform dashboards, in eth-practice's folders: Logs (filters on "service"),
+# Machine (host boards; the generic Node Exporter Full picks job and node
+# from variables). Kubernetes-level boards are kube-prometheus-stack's own,
+# in the "Kubernetes" folder (its grafana.sidecar.dashboards.annotations).
 configMapGenerator:
   - name: platform-dashboards
     namespace: argocd
@@ -11,4 +14,13 @@ configMapGenerator:
     options:
       disableNameSuffixHash: true
       labels: { grafana_dashboard: "1" }
-      annotations: { grafana_folder: Platform }
+      annotations: { grafana_folder: Logs }
+  - name: platform-dashboards-machine
+    namespace: argocd
+    files:
+      - dashboards/machine/machine.json
+      - dashboards/machine/node-exporter-full.json
+    options:
+      disableNameSuffixHash: true
+      labels: { grafana_dashboard: "1" }
+      annotations: { grafana_folder: Machine }

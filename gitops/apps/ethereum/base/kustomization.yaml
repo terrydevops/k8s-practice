@@ -15,8 +15,7 @@ resources:
   - rpc-gateway.yaml
   - beacon-lb.yaml
 # Grafana's sidecar loads any ConfigMap labelled grafana_dashboard=1, from any
-# namespace. Dashboards from eth-practice monitoring/grafana/dashboards; the
-# two upstream "full" boards get their own ConfigMap (1 MB limit per ConfigMap).
+# namespace; its grafana_folder annotation picks the folder.
 configMapGenerator:
   # hashed name: a config change rolls the gateway and prober pods
   # (subPath mounts never see an update in place)
@@ -99,42 +98,34 @@ configMapGenerator:
   - name: beacon-lb
     files:
       - beacon-lb/haproxy.cfg
-  - name: dashboards
+  # Grafana folders follow eth-practice (monitoring/grafana): Clients,
+  # Clients/Lighthouse, Devnet here; Logs, Machine and Kubernetes come from
+  # the platform (platform/monitoring-config, kube-prometheus-stack). One
+  # ConfigMap holds at most 1 MB, so the big upstream boards get their own.
+  - name: dashboards-clients
     files:
       - dashboards/besu.json
       - dashboards/teku.json
-      - dashboards/validator.json
-      - dashboards/slo.json
       - dashboards/web3signer.json
-      - dashboards/remote-signing.json
-      - dashboards/archive.json
-      - dashboards/apis-validating-pair.json
-      - dashboards/apis-archive-pair.json
-      - dashboards/el-comparison.json
-      - dashboards/state-growth.json
-      - dashboards/slo-validation.json
-      - dashboards/serving-layer.json
     options:
       disableNameSuffixHash: true
       labels: { grafana_dashboard: "1" }
-      annotations: { grafana_folder: Ethereum }
-  - name: dashboards-detailed
+      annotations: { grafana_folder: Clients }
+  - name: dashboards-clients-full
     files:
       - dashboards/besu-full.json
       - dashboards/teku-detailed.json
     options:
       disableNameSuffixHash: true
       labels: { grafana_dashboard: "1" }
-      annotations: { grafana_folder: Ethereum }
-  # the second pair's clients: geth (one 400 KB board) and lighthouse's own
-  # board set from sigp/lighthouse-metrics, each in its own ConfigMap
+      annotations: { grafana_folder: Clients }
   - name: dashboards-geth
     files:
       - dashboards/geth.json
     options:
       disableNameSuffixHash: true
       labels: { grafana_dashboard: "1" }
-      annotations: { grafana_folder: Ethereum }
+      annotations: { grafana_folder: Clients }
   - name: dashboards-lighthouse
     files:
       - dashboards/lighthouse/lighthouse.json
@@ -151,5 +142,21 @@ configMapGenerator:
     options:
       disableNameSuffixHash: true
       labels: { grafana_dashboard: "1" }
-      annotations: { grafana_folder: Lighthouse }
+      annotations: { grafana_folder: Clients/Lighthouse }
+  - name: dashboards-devnet
+    files:
+      - dashboards/validator.json
+      - dashboards/slo.json
+      - dashboards/remote-signing.json
+      - dashboards/archive.json
+      - dashboards/apis-validating-pair.json
+      - dashboards/apis-archive-pair.json
+      - dashboards/el-comparison.json
+      - dashboards/state-growth.json
+      - dashboards/slo-validation.json
+      - dashboards/serving-layer.json
+    options:
+      disableNameSuffixHash: true
+      labels: { grafana_dashboard: "1" }
+      annotations: { grafana_folder: Devnet }
 # the genesis ConfigMap comes from each overlay: one chain per environment
