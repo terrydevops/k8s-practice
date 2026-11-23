@@ -10,9 +10,14 @@
 # serialises conflicting requests. Separate databases per signer are the
 # setup that can double-sign. If the database is down, signing fails closed.
 #
-# Keys never touch git: interop keys are derived from their index, so an init
-# container computes them at start into a memory-backed volume. Real keys
-# would come from Vault, AWS Secrets Manager or Azure Key Vault.
+# Keys live in Vault (gitops/addons/vault.yaml), at secret/web3signer/interop-N.
+# web3signer reads them once at start and keeps them in memory: the key configs
+# in web3signer-keys/ say where each key is and how to log in, no secret in
+# them. Login is Vault's kubernetes auth: a projected service-account token
+# with audience "vault", exchanged for a short-lived Vault token bound to the
+# policy "web3signer" (read its own keys, nothing else). No static token.
+# Vault sealed or down: a running web3signer keeps signing (keys in memory); a
+# restarting one comes up with no keys and stays unready.
 #
 # Moving keys here was stop-first (see validator.yaml), and the remote VC runs
 # doppelganger detection: for 2 epochs it checks the keys are not live
@@ -40,6 +45,7 @@ spec:
     metadata:
       labels: { app.kubernetes.io/name: web3signer }
     spec:
+      serviceAccountName: web3signer
       securityContext:
         runAsNonRoot: true
         runAsUser: 999          # the web3signer user in the image
@@ -56,25 +62,6 @@ spec:
                 labelSelector:
                   matchLabels: { app.kubernetes.io/name: web3signer }
       initContainers:
-        # interop key i = sha256(i as 32-byte little-endian) mod the BLS curve
-        # order; written as web3signer "file-raw" key configs
-        - name: keys
-          image: python:3.13.13-alpine3.22
-          command:
-            - python3
-            - -c
-            - |
-              import hashlib
-              ORDER = 52435875175126190479447740508185965837690552500527637822603658699938581184513
-              for i in range(48, 64):
-                  k = int.from_bytes(hashlib.sha256(i.to_bytes(32, "little")).digest(), "little") % ORDER
-                  with open(f"/keys/interop-{i}.yaml", "w") as f:
-                      f.write(f'type: "file-raw"\nkeyType: "BLS"\nprivateKey: "0x{k:064x}"\n')
-          securityContext:
-            allowPrivilegeEscalation: false
-            capabilities: { drop: ["ALL"] }
-          volumeMounts:
-            - { name: keys, mountPath: /keys }
         # schema migrations ship inside the web3signer image: copy them from
         # the same image that runs, so the schema always matches the version
         - name: migrations
@@ -148,9 +135,16 @@ spec:
           volumeMounts:
             - { name: keys, mountPath: /keys, readOnly: true }
             - { name: genesis, mountPath: /genesis, readOnly: true }
+            - { name: vault-token, mountPath: /var/run/secrets/vault, readOnly: true }
       volumes:
         - name: keys
-          emptyDir: { medium: Memory, sizeLimit: 1Mi }
+          configMap: { name: web3signer-keys }
+        # the token web3signer logs in to Vault with: audience "vault" only,
+        # so it is no use against the Kubernetes API; rotated by the kubelet
+        - name: vault-token
+          projected:
+            sources:
+              - serviceAccountToken: { audience: vault, expirationSeconds: 600, path: token }
         - name: migrations
           emptyDir: { sizeLimit: 8Mi }
         - name: genesis
