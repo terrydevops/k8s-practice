@@ -169,7 +169,7 @@ metadata:
   name: remote-vc
 spec:
   serviceName: remote-vc
-  replicas: 0   # stopped: primary beacon node changes; start at stop epoch + 2
+  replicas: 1
   selector:
     matchLabels: { app.kubernetes.io/name: remote-vc }
   template:
