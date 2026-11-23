@@ -10,6 +10,7 @@ resources:
   - slo.yaml
   - slo-pyrra.yaml
   - remote-signer.yaml
+  - web3signer-prysm.yaml
   - slashing-pg.yaml
   - rpc-gateway.yaml
   - beacon-lb.yaml
@@ -24,7 +25,8 @@ configMapGenerator:
       - rpc/haproxy.cfg
       - rpc/health-sidecar.mjs
       - rpc/prober.mjs
-  # web3signer key configs: where each key lives in Vault and how to log in.
+  # web3signer key configs, one ConfigMap per signer group: where each key
+  # lives in Vault and how to log in.
   # No secrets in them. Hashed name: a change rolls web3signer.
   - name: web3signer-keys
     files:
@@ -44,6 +46,56 @@ configMapGenerator:
       - web3signer-keys/interop-61.yaml
       - web3signer-keys/interop-62.yaml
       - web3signer-keys/interop-63.yaml
+  - name: web3signer-prysm-keys
+    files:
+      - web3signer-prysm-keys/interop-0.yaml
+      - web3signer-prysm-keys/interop-1.yaml
+      - web3signer-prysm-keys/interop-2.yaml
+      - web3signer-prysm-keys/interop-3.yaml
+      - web3signer-prysm-keys/interop-4.yaml
+      - web3signer-prysm-keys/interop-5.yaml
+      - web3signer-prysm-keys/interop-6.yaml
+      - web3signer-prysm-keys/interop-7.yaml
+      - web3signer-prysm-keys/interop-8.yaml
+      - web3signer-prysm-keys/interop-9.yaml
+      - web3signer-prysm-keys/interop-10.yaml
+      - web3signer-prysm-keys/interop-11.yaml
+      - web3signer-prysm-keys/interop-12.yaml
+      - web3signer-prysm-keys/interop-13.yaml
+      - web3signer-prysm-keys/interop-14.yaml
+      - web3signer-prysm-keys/interop-15.yaml
+      - web3signer-prysm-keys/interop-16.yaml
+      - web3signer-prysm-keys/interop-17.yaml
+      - web3signer-prysm-keys/interop-18.yaml
+      - web3signer-prysm-keys/interop-19.yaml
+      - web3signer-prysm-keys/interop-20.yaml
+      - web3signer-prysm-keys/interop-21.yaml
+      - web3signer-prysm-keys/interop-22.yaml
+      - web3signer-prysm-keys/interop-23.yaml
+      - web3signer-prysm-keys/interop-24.yaml
+      - web3signer-prysm-keys/interop-25.yaml
+      - web3signer-prysm-keys/interop-26.yaml
+      - web3signer-prysm-keys/interop-27.yaml
+      - web3signer-prysm-keys/interop-28.yaml
+      - web3signer-prysm-keys/interop-29.yaml
+      - web3signer-prysm-keys/interop-30.yaml
+      - web3signer-prysm-keys/interop-31.yaml
+      - web3signer-prysm-keys/interop-32.yaml
+      - web3signer-prysm-keys/interop-33.yaml
+      - web3signer-prysm-keys/interop-34.yaml
+      - web3signer-prysm-keys/interop-35.yaml
+      - web3signer-prysm-keys/interop-36.yaml
+      - web3signer-prysm-keys/interop-37.yaml
+      - web3signer-prysm-keys/interop-38.yaml
+      - web3signer-prysm-keys/interop-39.yaml
+      - web3signer-prysm-keys/interop-40.yaml
+      - web3signer-prysm-keys/interop-41.yaml
+      - web3signer-prysm-keys/interop-42.yaml
+      - web3signer-prysm-keys/interop-43.yaml
+      - web3signer-prysm-keys/interop-44.yaml
+      - web3signer-prysm-keys/interop-45.yaml
+      - web3signer-prysm-keys/interop-46.yaml
+      - web3signer-prysm-keys/interop-47.yaml
   - name: beacon-lb
     files:
       - beacon-lb/haproxy.cfg

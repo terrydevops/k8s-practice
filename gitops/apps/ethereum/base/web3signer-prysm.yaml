@@ -1,0 +1,155 @@
+# The second signer group: prysm's keys (interop 0-47), from Vault path
+# secret/web3signer-prysm/ with its own policy and role. Same image and the
+# same slashing database as the remote VC's group (remote-signer.yaml): the
+# two groups hold different keys, so sharing the database cannot conflict.
+#
+# Why two groups: a key has exactly one validator client, and now also one
+# signer group. One group failing or compromised stops or leaks only its keys.
+# Each group still runs 2 replicas, all active, behind its own Service.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: web3signer-prysm
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web3signer-prysm
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app.kubernetes.io/name: web3signer-prysm }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: web3signer-prysm }
+    spec:
+      serviceAccountName: web3signer-prysm
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 999          # the web3signer user in the image
+        runAsGroup: 999
+        fsGroup: 999
+        seccompProfile: { type: RuntimeDefault }
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                topologyKey: kubernetes.io/hostname
+                labelSelector:
+                  matchLabels: { app.kubernetes.io/name: web3signer-prysm }
+      initContainers:
+        - name: migrations
+          image: consensys/web3signer:26.10.2
+          command: ["sh", "-c", "cp -r /opt/web3signer/migrations/postgresql/. /migrations/"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: migrations, mountPath: /migrations }
+        - name: flyway
+          image: flyway/flyway:13.12.0
+          args:
+            - -url=jdbc:postgresql://slashing-pg-rw:5432/web3signer
+            - -user=$(DB_USER)
+            - -password=$(DB_PASSWORD)
+            - -locations=filesystem:/migrations
+            - -connectRetries=30
+            - migrate
+          env:
+            - name: DB_USER
+              valueFrom: { secretKeyRef: { name: slashing-db, key: username } }
+            - name: DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: slashing-db, key: password } }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: migrations, mountPath: /migrations, readOnly: true }
+      containers:
+        - name: web3signer
+          image: consensys/web3signer:26.10.2
+          env:
+            - { name: JAVA_OPTS, value: "-Xmx512m" }
+            - name: DB_USER
+              valueFrom: { secretKeyRef: { name: slashing-db, key: username } }
+            - name: DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: slashing-db, key: password } }
+          args:
+            - --key-store-path=/keys
+            - --http-listen-host=0.0.0.0
+            - --http-host-allowlist=*
+            - --metrics-enabled
+            - --metrics-host=0.0.0.0
+            - --metrics-port=9001
+            - --metrics-host-allowlist=*
+            - eth2
+            - --network=/genesis/config.yaml
+            - --slashing-protection-enabled=true
+            - --slashing-protection-db-url=jdbc:postgresql://slashing-pg-rw:5432/web3signer
+            - --slashing-protection-db-username=$(DB_USER)
+            - --slashing-protection-db-password=$(DB_PASSWORD)
+            - --slashing-protection-pruning-enabled=true
+          ports:
+            - { name: http, containerPort: 9000 }
+            - { name: metrics, containerPort: 9001 }
+          readinessProbe:
+            httpGet: { path: /healthcheck, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket: { port: http }
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            requests: { cpu: 100m, memory: 512Mi }
+            limits: { memory: 1Gi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: keys, mountPath: /keys, readOnly: true }
+            - { name: genesis, mountPath: /genesis, readOnly: true }
+            - { name: vault-token, mountPath: /var/run/secrets/vault, readOnly: true }
+      volumes:
+        - name: keys
+          configMap: { name: web3signer-prysm-keys }
+        - name: vault-token
+          projected:
+            sources:
+              - serviceAccountToken: { audience: vault, expirationSeconds: 600, path: token }
+        - name: migrations
+          emptyDir: { sizeLimit: 8Mi }
+        - name: genesis
+          configMap: { name: genesis }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web3signer-prysm
+  labels: { app.kubernetes.io/name: web3signer-prysm }
+spec:
+  selector: { app.kubernetes.io/name: web3signer-prysm }
+  ports:
+    - { name: http, port: 9000 }
+    - { name: metrics, port: 9001 }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: web3signer-prysm
+spec:
+  podSelector:
+    matchLabels: { app.kubernetes.io/name: web3signer-prysm }
+  policyTypes: ["Ingress"]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: { app.kubernetes.io/name: validator }
+      ports:
+        - { port: 9000 }
+    - from:
+        - namespaceSelector:
+            matchLabels: { kubernetes.io/metadata.name: monitoring }
+      ports:
+        - { port: 9001 }

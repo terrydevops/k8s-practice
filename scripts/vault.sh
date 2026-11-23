@@ -4,7 +4,7 @@
 #   scripts/vault.sh init       once: initialise, save unseal keys + root token
 #   scripts/vault.sh unseal     after every vault-0 start (pod restart, kind restart)
 #   scripts/vault.sh setup      kv engine, kubernetes auth, web3signer policy + role
-#   scripts/vault.sh put-keys   write the remote-signer keys (interop 48-63)
+#   scripts/vault.sh put-keys first last path   write interop keys first..last under secret/<path>/
 #   scripts/vault.sh reload-signers   after an unseal: web3signer loads keys only at
 #                               start (or on POST /reload); a replica that started
 #                               while Vault was sealed stays keyless until then
@@ -51,27 +51,41 @@ case "${1:-}" in
     vroot vault auth list | grep -q '^kubernetes/' || vroot vault auth enable kubernetes
     # in-cluster: Vault checks tokens with its own service account and CA
     vroot vault write auth/kubernetes/config kubernetes_host=https://kubernetes.default.svc
-    # web3signer may read its keys and nothing else. Its login token is a
-    # projected service-account token with audience "vault" (remote-signer.yaml):
-    # a token stolen from Vault's side is useless against the API server, and
-    # the API server's own tokens are refused here.
-    { jq -r .root_token "$VAULT_INIT_FILE"
-      printf 'path "secret/data/web3signer/*" {\n  capabilities = ["read"]\n}\n'; } |
-      kubectl -n "$NS" exec -i "$POD" -- sh -c \
-        'read -r VAULT_TOKEN; export VAULT_TOKEN; vault policy write web3signer -'
-    vroot vault write auth/kubernetes/role/web3signer \
-      bound_service_account_names=web3signer \
-      bound_service_account_namespaces="$APP_NS" \
-      audience=vault \
-      token_policies=web3signer \
-      token_ttl=15m token_max_ttl=1h
+    # Two signer groups, one per validator client, each able to read only its
+    # own keys (a compromised signer leaks only its group):
+    #   web3signer        remote VC   interop 48-63  secret/web3signer/interop-N
+    #   web3signer-prysm  prysm       interop 0-47   secret/web3signer-prysm/interop-N
+    # Login token: a projected service-account token with audience "vault"
+    # (a token meant for Vault is useless against the API server, and the API
+    # server's own tokens are refused here).
+    policy() { # name, then one path per line on stdin
+      { jq -r .root_token "$VAULT_INIT_FILE"
+        while read -r path; do printf 'path "%s" {\n  capabilities = ["read"]\n}\n' "$path"; done; } |
+        kubectl -n "$NS" exec -i "$POD" -- sh -c \
+          'read -r VAULT_TOKEN; export VAULT_TOKEN; vault policy write "$1" -' sh "$1"
+    }
+    role() { # name = service account = policy
+      vroot vault write "auth/kubernetes/role/$1" \
+        bound_service_account_names="$1" \
+        bound_service_account_namespaces="$APP_NS" \
+        audience=vault \
+        token_policies="$1" \
+        token_ttl=15m token_max_ttl=1h
+    }
+    # listed, not a wildcard: secret/web3signer/ also held copies of 0-47
+    # for a few minutes on 2026-11-23
+    for i in $(seq 48 63); do echo "secret/data/web3signer/interop-$i"; done | policy web3signer
+    echo "secret/data/web3signer-prysm/*" | policy web3signer-prysm
+    role web3signer
+    role web3signer-prysm
     echo "setup done"
     ;;
   put-keys)
     # interop key i = sha256(i as 32-byte little-endian) mod the BLS curve order,
     # the same keys the init container used to write; computed here and piped
     # straight into Vault (value=- reads stdin), never printed or written to disk
-    for i in $(seq 48 63); do
+    first="$2"; last="$3"; kvpath="$4"
+    for i in $(seq "$first" "$last"); do
       python3 -c '
 import hashlib, sys
 i = int(sys.argv[1])
@@ -80,9 +94,9 @@ k = int.from_bytes(hashlib.sha256(i.to_bytes(32, "little")).digest(), "little") 
 sys.stdout.write("0x%064x" % k)' "$i" |
         { jq -r .root_token "$VAULT_INIT_FILE"; cat; echo; } |
         kubectl -n "$NS" exec -i "$POD" -- sh -c \
-          'read -r VAULT_TOKEN; export VAULT_TOKEN; read -r key; printf %s "$key" | vault kv put -mount=secret "web3signer/interop-$1" value=- >/dev/null' sh "$i"
+          'read -r VAULT_TOKEN; export VAULT_TOKEN; read -r key; printf %s "$key" | vault kv put -mount=secret "$2/interop-$1" value=- >/dev/null' sh "$i" "$kvpath"
     done
-    echo "wrote secret/web3signer/interop-48 .. interop-63"
+    echo "wrote secret/$kvpath/interop-$first .. interop-$last"
     ;;
   reload-signers)
     # port-forward, not the Service: the web3signer NetworkPolicy admits only

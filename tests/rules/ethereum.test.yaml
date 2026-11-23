@@ -395,7 +395,7 @@ tests:
       - eval_time: 6m
         alertname: Web3signerReplicaWithoutKeys
         exp_alerts:
-          - exp_labels: { severity: ticket }
+          - exp_labels: { severity: ticket, job: web3signer }
             exp_annotations:
               summary: "a web3signer replica has no keys (could not load them from Vault); the other still signs"
       - eval_time: 6m
@@ -404,6 +404,6 @@ tests:
       - eval_time: 10m
         alertname: Web3signerNoKeys
         exp_alerts:
-          - exp_labels: { severity: page }
+          - exp_labels: { severity: page, job: web3signer }
             exp_annotations:
-              summary: "no web3signer has keys: the remote VC's 16 validators cannot sign"
+              summary: "no web3signer replica has keys: that group's validators cannot sign"

@@ -1,0 +1,11 @@
+type: "hashicorp"
+keyType: "BLS"
+serverHost: "vault-active.vault.svc.cluster.local"
+serverPort: 8200
+tlsEnabled: false
+timeout: 10000
+authMethod: "KUBERNETES"
+kubernetesRole: "web3signer-prysm"
+kubernetesServiceAccountTokenPath: "/var/run/secrets/vault/token"
+keyPath: "/v1/secret/data/web3signer-prysm/interop-44"
+keyName: "value"

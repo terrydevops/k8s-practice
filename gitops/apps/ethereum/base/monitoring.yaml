@@ -44,12 +44,15 @@ metadata:
 spec:
   selector:
     matchExpressions:
-      - { key: app.kubernetes.io/name, operator: In, values: [web3signer, remote-vc] }
+      - { key: app.kubernetes.io/name, operator: In, values: [web3signer, web3signer-prysm, remote-vc] }
   endpoints:
+    # job = the signer group's Service name: web3signer (remote VC's keys) or
+    # web3signer-prysm (prysm's keys), so alerts tell the groups apart
     - port: metrics
       interval: 15s
       relabelings:
-        - { targetLabel: job, replacement: web3signer }
+        - sourceLabels: [__meta_kubernetes_service_label_app_kubernetes_io_name]
+          targetLabel: job
     - port: vc-metrics
       interval: 15s
       relabelings:
@@ -128,7 +131,7 @@ spec:
             summary: "lighthouse received {{ $value | humanizePercentage }} of blocks over gossip in 10 minutes"
         # a dead validator client stalls the chain about 2 minutes later
         - alert: NodeDown
-          expr: up{job=~"besu|teku|lighthouse|prysm-validator|web3signer|remote-vc"} == 0
+          expr: up{job=~"besu|teku|lighthouse|prysm-validator|web3signer|web3signer-prysm|remote-vc"} == 0
           for: 1m
           labels: { severity: page }
           annotations:
@@ -299,17 +302,17 @@ spec:
           annotations:
             summary: "no unsealed, active Vault: a web3signer that restarts now comes up with no keys (scripts/vault.sh unseal)"
         - alert: Web3signerReplicaWithoutKeys
-          expr: min(signing_signers_loaded_count{job="web3signer"}) == 0 and on() max(signing_signers_loaded_count{job="web3signer"}) > 0
+          expr: min by (job) (signing_signers_loaded_count{job=~"web3signer|web3signer-prysm"}) == 0 and max by (job) (signing_signers_loaded_count{job=~"web3signer|web3signer-prysm"}) > 0
           for: 5m
           labels: { severity: ticket }
           annotations:
-            summary: "a web3signer replica has no keys (could not load them from Vault); the other still signs"
+            summary: "a {{ $labels.job }} replica has no keys (could not load them from Vault); the other still signs"
         - alert: Web3signerNoKeys
-          expr: max(signing_signers_loaded_count{job="web3signer"}) == 0
+          expr: max by (job) (signing_signers_loaded_count{job=~"web3signer|web3signer-prysm"}) == 0
           for: 2m
           labels: { severity: page }
           annotations:
-            summary: "no web3signer has keys: the remote VC's 16 validators cannot sign"
+            summary: "no {{ $labels.job }} replica has keys: that group's validators cannot sign"
     # beacon-lb: prysm's only path to a beacon node (beacon-lb.yaml)
     - name: beacon-lb
       rules:

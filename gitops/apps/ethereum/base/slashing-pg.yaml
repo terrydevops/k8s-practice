@@ -61,10 +61,12 @@ spec:
     matchLabels: { cnpg.io/cluster: slashing-pg }
   policyTypes: ["Ingress"]
   ingress:
-    # web3signer, and the instances replicating among themselves
+    # both web3signer groups, and the instances replicating among themselves
     - from:
         - podSelector:
             matchLabels: { app.kubernetes.io/name: web3signer }
+        - podSelector:
+            matchLabels: { app.kubernetes.io/name: web3signer-prysm }
         - podSelector:
             matchLabels: { cnpg.io/cluster: slashing-pg }
       ports:
