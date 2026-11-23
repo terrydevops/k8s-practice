@@ -99,7 +99,7 @@ configMapGenerator:
     files:
       - beacon-lb/haproxy.cfg
   # Grafana folders follow eth-practice (monitoring/grafana): Clients,
-  # Clients/Lighthouse, Devnet here; Logs, Machine and Kubernetes come from
+  # Clients/Lighthouse, Devnet, plus Validators, here; Logs, Machine and Kubernetes come from
   # the platform (platform/monitoring-config, kube-prometheus-stack). One
   # ConfigMap holds at most 1 MB, so the big upstream boards get their own.
   - name: dashboards-clients
@@ -138,16 +138,24 @@ configMapGenerator:
       - dashboards/lighthouse/lighthouse-missed-attestations.json
       - dashboards/lighthouse/lighthouse-network.json
       - dashboards/lighthouse/lighthouse-synccommitteeprocessing.json
-      - dashboards/lighthouse/lighthouse-validator-monitor.json
     options:
       disableNameSuffixHash: true
       labels: { grafana_dashboard: "1" }
       annotations: { grafana_folder: Clients/Lighthouse }
-  - name: dashboards-devnet
+  # Validators: everything about the validators themselves, both clients
+  # and their signers (not in eth-practice, which keeps the first two in Devnet)
+  - name: dashboards-validators
     files:
       - dashboards/validator.json
-      - dashboards/slo.json
       - dashboards/remote-signing.json
+      - dashboards/lighthouse/lighthouse-validator-monitor.json
+    options:
+      disableNameSuffixHash: true
+      labels: { grafana_dashboard: "1" }
+      annotations: { grafana_folder: Validators }
+  - name: dashboards-devnet
+    files:
+      - dashboards/slo.json
       - dashboards/archive.json
       - dashboards/apis-validating-pair.json
       - dashboards/apis-archive-pair.json
