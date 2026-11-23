@@ -1,10 +1,12 @@
 # Beacon API failover in front of the prysm validator client. Why: see
 # beacon-lb/haproxy.cfg. Teku first, lighthouse as backup.
 #
-# Prysm lists beacon-lb first and lighthouse directly second, so a dead
-# beacon-lb falls back to prysm's own (slow) failover instead of stopping
-# duties. Two replicas: no state to share (no stick tables), and a rollout or
-# a lost node does not take both.
+# Prysm's only endpoint. A direct lighthouse as its second endpoint does not
+# work: prysm switches only away from a failing endpoint, never back, so the
+# first time beacon-lb was not ready (its very first rollout) prysm moved to
+# lighthouse and stayed there. Availability of beacon-lb itself: two replicas
+# behind the Service (no state to share, no stick tables), spread over nodes,
+# and a PodDisruptionBudget.
 #
 # The remote VC (teku) does not need it: it fails over per request.
 apiVersion: apps/v1
