@@ -97,6 +97,16 @@ spec:
           annotations:
             summary: "archive node >5 blocks behind the validating node"
             description: "historical queries are returning stale state"
+        # The other direction. In the 2026-11-22 split besu's branch was the
+        # shorter one and ArchiveNodeLagging stayed quiet. Besu stuck while geth
+        # advances also means the first pair's validators build on a stale head.
+        - alert: ValidatingNodeLagging
+          expr: (max(chain_head_block{job="geth"}) - max(ethereum_blockchain_height{job="besu"})) > 5
+          for: 2m
+          labels: { severity: page }
+          annotations:
+            summary: "validating node (besu) >5 blocks behind the archive node"
+            description: "besu is stuck or on a shorter branch: check RpcCorrectnessDivergence and the CL peers"
         - alert: ArchiveNodeDown
           expr: up{job="geth"} == 0
           for: 1m

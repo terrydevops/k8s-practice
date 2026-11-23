@@ -3,7 +3,8 @@
 // haproxy's own health check can tell whether geth *answers*, but not whether
 // its answer is *current* - a node that has fallen behind still returns a
 // valid (stale) eth_blockNumber. This sidecar closes that gap. It compares
-// geth's head against besu's (the validating head) and reports lag two ways:
+// geth's head against besu's (the validating head), or against the clock when
+// besu is unreachable, and reports lag two ways:
 //
 //   - an haproxy agent-check TCP server (:9999): on each connection it returns
 //     a weight line, so haproxy sheds traffic *gradually* as lag grows rather
@@ -25,33 +26,49 @@ const BESU = process.env.BESU_RPC || 'http://besu:8545'
 const GETH = process.env.GETH_RPC || 'http://geth:8545'
 const SOFT_LAG = Number(process.env.SOFT_LAG || 2)   // >= this: start reducing weight
 const HARD_LAG = Number(process.env.HARD_LAG || 10)  // >= this: mark down entirely
+const SLOT_SECONDS = Number(process.env.SLOT_SECONDS || 12)
 const AGENT_PORT = 9999
 const HTTP_PORT = 9998
 
 let lag = 0
 let override = null   // demo: when set, used instead of the measured lag
 let lastError = null
+let reference = null   // what the lag was measured against: besu or the clock
 
-async function head(url) {
+async function latest(url) {
   const res = await fetch(url, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: '{"jsonrpc":"2.0","method":"eth_blockNumber","params":[],"id":1}',
+    body: '{"jsonrpc":"2.0","method":"eth_getBlockByNumber","params":["latest",false],"id":1}',
     signal: AbortSignal.timeout(2000),
   })
   const json = await res.json()
-  return parseInt(json.result, 16)
+  return { number: parseInt(json.result.number, 16), timestamp: parseInt(json.result.timestamp, 16) }
 }
 
+// Lag against besu when besu answers. When it does not, fall back to the
+// clock: slots since geth's head block. Before, besu unreachable meant "assume
+// the worst" and a healthy geth was taken out of rotation: the 2026-11-23 kill
+// drill of the first pair cut the archive RPC for 10-12 s although geth was
+// current. Only geth itself unreachable still fails safe. The clock fallback
+// counts empty slots as lag, so a stalled chain also sheds traffic; that is the
+// same answer the besu comparison gives a stuck geth.
 async function measure() {
-  try {
-    const [b, g] = await Promise.all([head(BESU), head(GETH)])
-    lag = Math.max(0, b - g)
-    lastError = null
-  } catch (err) {
-    lastError = err.message
-    // if we cannot measure, assume the worst so we fail safe (shed traffic)
+  const [b, g] = await Promise.allSettled([latest(BESU), latest(GETH)])
+  if (g.status === 'rejected') {
+    lastError = `geth: ${g.reason.message}`
+    reference = null
     lag = HARD_LAG
+    return
+  }
+  if (b.status === 'fulfilled') {
+    lag = Math.max(0, b.value.number - g.value.number)
+    reference = 'besu'
+    lastError = null
+  } else {
+    lag = Math.max(0, Math.floor((Date.now() / 1000 - g.value.timestamp) / SLOT_SECONDS))
+    reference = 'clock'
+    lastError = `besu: ${b.reason.message}`
   }
 }
 
@@ -85,7 +102,7 @@ http.createServer((req, res) => {
     const l = effectiveLag()
     const healthy = l < HARD_LAG
     res.writeHead(healthy ? 200 : 503, { 'content-type': 'application/json' })
-    res.end(JSON.stringify({ lag: l, measured: lag, override, weight: weightLine().trim(), healthy, lastError }))
+    res.end(JSON.stringify({ lag: l, measured: lag, override, reference, weight: weightLine().trim(), healthy, lastError }))
     return
   }
   // demo hook: /override?lag=N to inject a synthetic lag, /override?clear to

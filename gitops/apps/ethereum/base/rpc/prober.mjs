@@ -96,23 +96,36 @@ async function traceProbe() {
 }
 
 // correctness: a wrong answer is worse than no answer. divergence sets the
-// gauge to 0 and pages immediately (see slo-rules.yml). probe errors leave
-// the gauge unchanged: unknown is not the same as diverged.
+// gauge to 0 and pages immediately (see slo.yaml). probe errors leave the
+// gauge unchanged: unknown is not the same as diverged.
+//
+// The height compared is a few blocks below the lower of the two heads. It
+// used to be the gateway's head - 16: in the 2026-11-22 chain split besu's
+// branch was shorter than that, so its side answered null, every check counted
+// as an error, and the split was never reported. Below both heads, both
+// branches have a block, and on a split the hashes differ.
+const CONFIRM_DEPTH = Number(process.env.CONFIRM_DEPTH ?? 2)
+async function crossHead() {
+  const r = await rpc(CROSS, 'eth_blockNumber', [])
+  return r.ok ? parseInt(r.result, 16) : null
+}
 async function correctnessProbe() {
-  const n = await head()
-  if (n && n > 1) {
-    const h = '0x' + Math.max(1, n - 16).toString(16)
+  const [n, m] = await Promise.all([head(), crossHead()])
+  if (n && m) {
+    const h = '0x' + Math.max(1, Math.min(n, m) - CONFIRM_DEPTH).toString(16)
     const [a, b] = await Promise.all([
       rpc(GATEWAY, 'eth_getBlockByNumber', [h, false]),
       rpc(CROSS, 'eth_getBlockByNumber', [h, false]),
     ])
-    if (a.ok && b.ok) {
+    if (a.ok && b.ok && a.result && b.result) {
       const match = a.result.hash === b.result.hash
       set('rpc_correctness_ok', { check: 'cross_client_block_hash' }, match ? 1 : 0)
       inc('rpc_correctness_checks_total', { check: 'cross_client_block_hash', outcome: match ? 'match' : 'mismatch' })
     } else {
       inc('rpc_correctness_checks_total', { check: 'cross_client_block_hash', outcome: 'error' })
     }
+  } else {
+    inc('rpc_correctness_checks_total', { check: 'cross_client_block_hash', outcome: 'error' })
   }
   const g = await rpc(GATEWAY, 'eth_getBalance', [ACCOUNT, '0x0'])
   if (g.ok) {

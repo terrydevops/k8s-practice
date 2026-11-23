@@ -269,3 +269,28 @@ tests:
           - exp_labels: { severity: page }
             exp_annotations:
               summary: "geth finalized head has not advanced in 15m - check the engine API to lighthouse"
+
+  # The 2026-11-22 split: besu's branch was the shorter one, ArchiveNodeLagging
+  # only looks the other way and stayed quiet.
+  - name: besu behind geth
+    interval: 1m
+    input_series:
+      - series: 'ethereum_blockchain_height{job="besu", instance="10.0.0.1:9545"}'
+        values: '100+3x10'
+      - series: 'chain_head_block{job="geth", instance="10.0.0.2:6060"}'
+        values: '100+5x10'
+    alert_rule_test:
+      # gap 2/min: >5 from minute 3, firing after for: 2m
+      - eval_time: 2m
+        alertname: ValidatingNodeLagging
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: ValidatingNodeLagging
+        exp_alerts:
+          - exp_labels: { severity: page }
+            exp_annotations:
+              summary: "validating node (besu) >5 blocks behind the archive node"
+              description: "besu is stuck or on a shorter branch: check RpcCorrectnessDivergence and the CL peers"
+      - eval_time: 6m
+        alertname: ArchiveNodeLagging
+        exp_alerts: []
