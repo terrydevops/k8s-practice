@@ -30,6 +30,26 @@ spec:
           # lets Vault check service-account tokens (TokenReview) for the
           # kubernetes auth method
           authDelegator: { enabled: true }
+          # who may reach Vault at all (auth still applies on top): web3signer,
+          # Prometheus, and Vault's own raft peers. kubectl exec (scripts/vault.sh)
+          # does not go through the pod network.
+          networkPolicy:
+            enabled: true
+            ingress:
+              - from:
+                  - namespaceSelector:
+                      matchLabels: { kubernetes.io/metadata.name: ethereum-local-app }
+                    podSelector:
+                      matchLabels: { app.kubernetes.io/name: web3signer }
+                  - namespaceSelector:
+                      matchLabels: { kubernetes.io/metadata.name: monitoring }
+                ports:
+                  - { port: 8200, protocol: TCP }
+              - from:
+                  - podSelector: {}
+                ports:
+                  - { port: 8200, protocol: TCP }
+                  - { port: 8201, protocol: TCP }
           ha:
             enabled: true
             replicas: 1

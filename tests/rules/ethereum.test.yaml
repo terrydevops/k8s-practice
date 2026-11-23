@@ -366,3 +366,44 @@ tests:
       - eval_time: 28m
         alertname: RemoteVcDutiesStalled
         exp_alerts: []
+
+  # Vault sealed: vault-active loses its endpoint, the series is gone.
+  - name: vault sealed
+    interval: 1m
+    input_series:
+      - series: 'vault_core_unsealed{job="vault-active", instance="10.0.0.9:8200"}'
+        values: '1 1 _x14'
+    alert_rule_test:
+      # gone after 1m, absent once the 5m lookback passes, then for: 5m
+      - eval_time: 9m
+        alertname: VaultNotServing
+        exp_alerts: []
+      - eval_time: 13m
+        alertname: VaultNotServing
+        exp_alerts:
+          - exp_labels: { severity: ticket, job: vault-active }   # absent() keeps job
+            exp_annotations:
+              summary: "no unsealed, active Vault: a web3signer that restarts now comes up with no keys (scripts/vault.sh unseal)"
+  - name: one web3signer without keys, then none
+    interval: 1m
+    input_series:
+      - series: 'signing_signers_loaded_count{job="web3signer", instance="10.0.0.1:9001"}'
+        values: '16x6 0x10'
+      - series: 'signing_signers_loaded_count{job="web3signer", instance="10.0.0.2:9001"}'
+        values: '0x16'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: Web3signerReplicaWithoutKeys
+        exp_alerts:
+          - exp_labels: { severity: ticket }
+            exp_annotations:
+              summary: "a web3signer replica has no keys (could not load them from Vault); the other still signs"
+      - eval_time: 6m
+        alertname: Web3signerNoKeys
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: Web3signerNoKeys
+        exp_alerts:
+          - exp_labels: { severity: page }
+            exp_annotations:
+              summary: "no web3signer has keys: the remote VC's 16 validators cannot sign"

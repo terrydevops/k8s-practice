@@ -286,6 +286,30 @@ spec:
           labels: { severity: ticket }
           annotations:
             summary: "geth p99 scheduler latency above 100ms - CPU saturated"
+    # Vault holds the remote signer's keys (remote-signer.yaml). A running
+    # web3signer has them in memory; Vault matters when one (re)starts.
+    - name: vault
+      rules:
+        # sealed or down: the pod is no longer "active", the vault-active
+        # Service has no endpoint, and the series disappears
+        - alert: VaultNotServing
+          expr: absent(vault_core_unsealed{job="vault-active"}) or max(vault_core_unsealed{job="vault-active"}) == 0
+          for: 5m
+          labels: { severity: ticket }
+          annotations:
+            summary: "no unsealed, active Vault: a web3signer that restarts now comes up with no keys (scripts/vault.sh unseal)"
+        - alert: Web3signerReplicaWithoutKeys
+          expr: min(signing_signers_loaded_count{job="web3signer"}) == 0 and on() max(signing_signers_loaded_count{job="web3signer"}) > 0
+          for: 5m
+          labels: { severity: ticket }
+          annotations:
+            summary: "a web3signer replica has no keys (could not load them from Vault); the other still signs"
+        - alert: Web3signerNoKeys
+          expr: max(signing_signers_loaded_count{job="web3signer"}) == 0
+          for: 2m
+          labels: { severity: page }
+          annotations:
+            summary: "no web3signer has keys: the remote VC's 16 validators cannot sign"
     # beacon-lb: prysm's only path to a beacon node (beacon-lb.yaml)
     - name: beacon-lb
       rules:
