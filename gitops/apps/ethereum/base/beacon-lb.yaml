@@ -1,5 +1,5 @@
 # Beacon API failover in front of the prysm validator client. Why: see
-# beacon-lb/haproxy.cfg. Teku first, lighthouse as backup.
+# beacon-lb/haproxy.cfg. Lighthouse first, teku as backup.
 #
 # Prysm's only endpoint. A direct lighthouse as its second endpoint does not
 # work: prysm switches only away from a failing endpoint, never back, so the

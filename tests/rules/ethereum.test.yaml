@@ -295,14 +295,14 @@ tests:
         alertname: ArchiveNodeLagging
         exp_alerts: []
 
-  # beacon-lb: the series as the 2026-11-23 drill showed them. Teku down,
-  # lighthouse serving: teku's UP state 0, the backend still UP.
+  # beacon-lb: the series as the 2026-11-23 drill showed them. Primary
+  # (lighthouse) down, teku serving: the primary's UP state 0, backend UP.
   - name: prysm on the backup beacon node
     interval: 1m
     input_series:
-      - series: 'haproxy_server_status{job="beacon-lb", instance="10.0.0.1:8405", proxy="beacon_nodes", server="teku", state="UP"}'
+      - series: 'haproxy_server_status{job="beacon-lb", instance="10.0.0.1:8405", proxy="beacon_nodes", server="lighthouse", state="UP"}'
         values: '1 0x20'
-      - series: 'haproxy_server_status{job="beacon-lb", instance="10.0.0.2:8405", proxy="beacon_nodes", server="teku", state="UP"}'
+      - series: 'haproxy_server_status{job="beacon-lb", instance="10.0.0.2:8405", proxy="beacon_nodes", server="lighthouse", state="UP"}'
         values: '1 0x20'
       - series: 'haproxy_backend_status{job="beacon-lb", instance="10.0.0.1:8405", proxy="beacon_nodes", state="UP"}'
         values: '1x20'
@@ -318,7 +318,7 @@ tests:
         exp_alerts:
           - exp_labels: { severity: ticket }
             exp_annotations:
-              summary: "prysm has been on lighthouse (the backup) for 10m: teku is down or not synced"
+              summary: "prysm has been on teku (the backup) for 10m: lighthouse is down or not synced"
       - eval_time: 15m
         alertname: BeaconLbNoBeaconNode
         exp_alerts: []

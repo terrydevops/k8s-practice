@@ -193,13 +193,13 @@ spec:
             - --log-destination=CONSOLE
             - --network=/genesis/config.yaml
             - --data-base-path=/data
-            # a list: the first is primary, the rest are failovers. Lighthouse
-            # first: prysm's primary is teku, so in normal running the two
-            # consensus clients each serve part of the stake, and a teku bug
-            # (a wrong head, not a crash, which failover never sees) cannot
-            # lead every validator. Teku VC on a lighthouse beacon node also
-            # keeps this client's VC and CL from the same codebase.
-            - --beacon-node-api-endpoints=http://archive:5052,http://node:5051
+            # a list: the first is primary, the rest are failovers. Teku first:
+            # teku VC with teku beacon node is the most tested pairing, and the
+            # one its doppelganger check (beacon liveness tracking, node.yaml)
+            # was verified on. Consensus-client diversity comes from prysm,
+            # whose primary is lighthouse (beacon-lb): each consensus client
+            # serves part of the stake in normal running.
+            - --beacon-node-api-endpoints=http://node:5051,http://archive:5052
             - --validators-external-signer-url=http://web3signer:9000
             # its own 16 keys (validators 48-63), listed. Not "external-signer"
             # (every key web3signer holds): web3signer now also holds prysm's

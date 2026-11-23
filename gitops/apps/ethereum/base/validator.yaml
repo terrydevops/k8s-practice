@@ -47,7 +47,7 @@ spec:
             - --datadir=/data
             - --chain-config-file=/genesis/config.yaml
             - --enable-beacon-rest-api
-            # beacon-lb only (teku, lighthouse as backup): it fails over in
+            # beacon-lb only (lighthouse, teku as backup): it fails over in
             # about a second, prysm's own failover takes up to a slot
             # (beacon-lb.yaml). No second endpoint: prysm never switches back
             # to the first one, so once on a direct endpoint it would stay

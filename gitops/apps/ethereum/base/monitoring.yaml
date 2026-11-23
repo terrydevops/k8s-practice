@@ -316,15 +316,16 @@ spec:
     # beacon-lb: prysm's only path to a beacon node (beacon-lb.yaml)
     - name: beacon-lb
       rules:
-        # failover worked, but there is no second failover left. While teku
-        # is down, active_servers still reads 1 (the backup in use), so the
-        # signal is teku's own state (seen in the 2026-11-23 drill).
+        # failover worked, but there is no second failover left. While the
+        # primary (lighthouse) is down, active_servers still reads 1 (the
+        # backup in use), so the signal is the primary's own state (seen in
+        # the 2026-11-23 drill, then with teku as primary).
         - alert: BeaconLbOnBackup
-          expr: max(haproxy_server_status{job="beacon-lb", proxy="beacon_nodes", server="teku", state="UP"}) == 0
+          expr: max(haproxy_server_status{job="beacon-lb", proxy="beacon_nodes", server="lighthouse", state="UP"}) == 0
           for: 10m
           labels: { severity: ticket }
           annotations:
-            summary: "prysm has been on lighthouse (the backup) for 10m: teku is down or not synced"
+            summary: "prysm has been on teku (the backup) for 10m: lighthouse is down or not synced"
         - alert: BeaconLbNoBeaconNode
           expr: max(haproxy_backend_status{job="beacon-lb", proxy="beacon_nodes", state="UP"}) == 0
           for: 1m
