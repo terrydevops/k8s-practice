@@ -30,9 +30,11 @@ forward prometheus   monitoring svc/kube-prometheus-stack-prometheus          90
 forward alertmanager monitoring svc/kube-prometheus-stack-alertmanager        9094:9093
 forward pyrra        pyrra      svc/pyrra                                     9444:9099
 forward chaos-mesh   chaos-mesh svc/chaos-dashboard                           2333:2333
+forward vault        vault      svc/vault-ui                                  8200:8200
 
 cat <<'EOF'
 logins (printed by these commands, not stored anywhere):
   argocd   admin / kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d
   grafana  admin / kubectl -n monitoring get secret grafana-admin -o jsonpath='{.data.admin-password}' | base64 -d
+  vault    token  / jq -r .root_token ~/.config/k8s-practice/vault-init.json | pbcopy   (then paste; sealed after a restart: scripts/vault.sh unseal)
 EOF
