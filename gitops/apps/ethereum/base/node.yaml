@@ -139,6 +139,14 @@ spec:
             # lets validator clients ask whether their keys were live in the
             # last epochs: the basis of doppelganger detection
             - --beacon-liveness-tracking-enabled=true
+            # Teku disconnects a peer asking for more than 500 blocks a minute.
+            # Lighthouse catching up syncs at ~10 blocks/s from its only peer,
+            # so teku dropped it within a minute, every time, and the second
+            # pair stayed behind for hours (2026-11-23, after the kill drill;
+            # teku debug log: "disconnected due to BLOCK rate limits"). The
+            # mainnet default assumes many peers. Hidden (-X) option: check it
+            # on every teku upgrade.
+            - --Xpeer-blocks-rate-limit=5000
             - --validators-proposer-default-fee-recipient=0x123463a4B065722E99115D6c222f267d9cABb524
             - --rest-api-enabled=true
             - --rest-api-interface=0.0.0.0
