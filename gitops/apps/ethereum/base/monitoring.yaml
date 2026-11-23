@@ -246,11 +246,15 @@ spec:
           annotations:
             summary: "geth has downloaded headers it has not executed (>5 blocks behind)"
         # finality reaches geth over the engine API from lighthouse; if only
-        # geth's finalized head stops, that link is the problem, not the chain
+        # geth's finalized head stops, that link is the problem, not the chain.
+        # max() first, unlike eth-practice: a restarted pod is a new series
+        # (new instance IP) and the old one reads increase 0. Unaggregated it
+        # went pending in the 2026-11-23 kill drill; it could not fire (the old
+        # series goes stale after 5m, before for: 5m), but pending is noise.
         - alert: GethFinalityNotAdvancing
           expr: >
-            increase(chain_head_finalized{job="geth"}[15m]) == 0
-            and chain_head_finalized{job="geth"} > 0
+            max(increase(chain_head_finalized{job="geth"}[15m])) == 0
+            and on() max(chain_head_finalized{job="geth"}) > 0
           for: 5m
           labels: { severity: page }
           annotations:
