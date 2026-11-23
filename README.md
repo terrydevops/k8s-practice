@@ -132,11 +132,11 @@ slashing-pg (CloudNativePG: 1 primary + 2 sync standbys, one DB for every signer
 
 From eth-practice: haproxy in front of geth (API key per tenant, rate limits,
 debug_/trace_ on a capped pool, node-control methods refused), a freshness
-sidecar in its pod that weights geth by its lag behind besu, and a prober
-that measures availability, latency and correctness through the gateway.
-Tenant keys are a Secret made by Terraform. Known gap: with besu down the
-sidecar cannot measure and takes a healthy geth out (about 10 s in each kill
-drill).
+sidecar in its pod that weights geth by its lag behind besu (behind the
+clock when besu is down), and a prober that measures availability, latency
+and correctness through the gateway; its cross-client hash check compares
+below both heads, so a chain split shows as a mismatch. Tenant keys are a
+Secret made by Terraform.
 
 ## SLOs with Pyrra (`apps/ethereum/base/slo-pyrra.yaml`)
 
