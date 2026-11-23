@@ -360,3 +360,18 @@ spec:
           labels: { severity: page }
           annotations:
             summary: "remote VC performed no duties in 15 minutes while web3signer has keys loaded"
+        # The stall rule above needs the counter to exist. Teku exposes it only
+        # once duties start: 2026-11-23 the remote VC restarted inside an epoch
+        # it had signed in, its doppelganger check saw its own earlier
+        # signatures, it shut down and crash-looped; 16 keys idle 28 minutes,
+        # no series, no alert. for: 20m because a normal restart has no series
+        # for the doppelganger wait plus the first duty (13.5 min measured).
+        - alert: RemoteVcNotPerformingDuties
+          expr: >
+            absent(validator_duties_performed_total{job="remote-vc"})
+            and on()
+            max(signing_signers_loaded_count{job="web3signer"}) > 0
+          for: 20m
+          labels: { severity: page }
+          annotations:
+            summary: "remote VC has reported no duties for 20 minutes (not started, crash-looping, or stuck in doppelganger detection) while web3signer has keys loaded"

@@ -342,3 +342,27 @@ tests:
           - exp_labels: { severity: page }
             exp_annotations:
               summary: "no beacon-lb replica is up: prysm (48 keys) has no endpoint"
+
+  # 2026-11-23: remote VC crash-looping on its doppelganger check, no duty
+  # counter at all for 28 minutes. A normal restart (no series for ~14 min)
+  # stays quiet.
+  - name: remote VC never starts duties
+    interval: 1m
+    input_series:
+      - series: 'validator_duties_performed_total{job="remote-vc", type="attestation", result="success"}'
+        values: '100 _x40'
+      - series: 'signing_signers_loaded_count{job="web3signer", instance="10.0.0.1:9001"}'
+        values: '16x40'
+    alert_rule_test:
+      - eval_time: 15m
+        alertname: RemoteVcNotPerformingDuties
+        exp_alerts: []
+      - eval_time: 28m
+        alertname: RemoteVcNotPerformingDuties
+        exp_alerts:
+          - exp_labels: { severity: page }
+            exp_annotations:
+              summary: "remote VC has reported no duties for 20 minutes (not started, crash-looping, or stuck in doppelganger detection) while web3signer has keys loaded"
+      - eval_time: 28m
+        alertname: RemoteVcDutiesStalled
+        exp_alerts: []
