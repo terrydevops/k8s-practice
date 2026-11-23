@@ -18,7 +18,7 @@ metadata:
   name: validator
 spec:
   serviceName: validator
-  replicas: 1
+  replicas: 0   # stopped to move its keys to web3signer-prysm (export history first)
   selector:
     matchLabels: { app.kubernetes.io/name: validator }
   updateStrategy:
