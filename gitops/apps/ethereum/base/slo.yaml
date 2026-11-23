@@ -94,6 +94,45 @@ spec:
     # These recording rules stay for the eth-practice SLO dashboard panels.
 
     # ---- archive RPC: what Pyrra cannot express (eth-practice alerts.yml)
+    # Recording rules the eth-practice boards read (Devnet: SLO, Serving
+    # Layer, Remote Signing). Alerting on these SLOs is Pyrra's
+    # (slo-pyrra.yaml); these only keep the boards' queries working.
+    - name: slo-board-recording
+      interval: 15s
+      rules:
+        - record: slo:rpc_availability:ratio_rate5m
+          expr: >
+            sum(rate(rpc_probe_requests_total{class="point",outcome="success"}[5m]))
+            /
+            sum(rate(rpc_probe_requests_total{class="point"}[5m]))
+        - record: slo:rpc_availability:ratio_rate30m
+          expr: >
+            sum(rate(rpc_probe_requests_total{class="point",outcome="success"}[30m]))
+            /
+            sum(rate(rpc_probe_requests_total{class="point"}[30m]))
+        - record: slo:rpc_availability:ratio_rate1h
+          expr: >
+            sum(rate(rpc_probe_requests_total{class="point",outcome="success"}[1h]))
+            /
+            sum(rate(rpc_probe_requests_total{class="point"}[1h]))
+        - record: slo:rpc_availability:ratio_rate6h
+          expr: >
+            sum(rate(rpc_probe_requests_total{class="point",outcome="success"}[6h]))
+            /
+            sum(rate(rpc_probe_requests_total{class="point"}[6h]))
+        - record: slo:rpc_error_budget_burn:rate5m
+          expr: (1 - slo:rpc_availability:ratio_rate5m) / (1 - 0.999)
+        - record: slo:rpc_error_budget_burn:rate30m
+          expr: (1 - slo:rpc_availability:ratio_rate30m) / (1 - 0.999)
+        - record: slo:rpc_error_budget_burn:rate1h
+          expr: (1 - slo:rpc_availability:ratio_rate1h) / (1 - 0.999)
+        - record: slo:rpc_error_budget_burn:rate6h
+          expr: (1 - slo:rpc_availability:ratio_rate6h) / (1 - 0.999)
+        - record: slo:remote_vc_duty_failure:ratio_rate30m
+          expr: >
+            sum(rate(validator_duties_performed_total{job="remote-vc",result="failed"}[30m]))
+            /
+            sum(rate(validator_duties_performed_total{job="remote-vc"}[30m]))
     - name: slo-rpc
       rules:
         # a wrong answer is worse than no answer: the prober compares block
