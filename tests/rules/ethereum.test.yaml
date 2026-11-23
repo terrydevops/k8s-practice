@@ -294,3 +294,51 @@ tests:
       - eval_time: 6m
         alertname: ArchiveNodeLagging
         exp_alerts: []
+
+  # beacon-lb: the series as the 2026-11-23 drill showed them. Teku down,
+  # lighthouse serving: teku's UP state 0, the backend still UP.
+  - name: prysm on the backup beacon node
+    interval: 1m
+    input_series:
+      - series: 'haproxy_server_status{job="beacon-lb", instance="10.0.0.1:8405", proxy="beacon_nodes", server="teku", state="UP"}'
+        values: '1 0x20'
+      - series: 'haproxy_server_status{job="beacon-lb", instance="10.0.0.2:8405", proxy="beacon_nodes", server="teku", state="UP"}'
+        values: '1 0x20'
+      - series: 'haproxy_backend_status{job="beacon-lb", instance="10.0.0.1:8405", proxy="beacon_nodes", state="UP"}'
+        values: '1x20'
+      - series: 'up{job="beacon-lb", instance="10.0.0.1:8405"}'
+        values: '1x20'
+    alert_rule_test:
+      # a kill drill (teku back in ~15 s) stays quiet
+      - eval_time: 5m
+        alertname: BeaconLbOnBackup
+        exp_alerts: []
+      - eval_time: 15m
+        alertname: BeaconLbOnBackup
+        exp_alerts:
+          - exp_labels: { severity: ticket }
+            exp_annotations:
+              summary: "prysm has been on lighthouse (the backup) for 10m: teku is down or not synced"
+      - eval_time: 15m
+        alertname: BeaconLbNoBeaconNode
+        exp_alerts: []
+  - name: beacon-lb with no beacon node, then gone
+    interval: 1m
+    input_series:
+      - series: 'haproxy_backend_status{job="beacon-lb", instance="10.0.0.1:8405", proxy="beacon_nodes", state="UP"}'
+        values: '1 0x10'
+      - series: 'up{job="beacon-lb", instance="10.0.0.1:8405"}'
+        values: '1x5 0x5'
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: BeaconLbNoBeaconNode
+        exp_alerts:
+          - exp_labels: { severity: page }
+            exp_annotations:
+              summary: "beacon-lb has no beacon node: prysm (48 keys) cannot perform duties"
+      - eval_time: 8m
+        alertname: BeaconLbDown
+        exp_alerts:
+          - exp_labels: { severity: page }
+            exp_annotations:
+              summary: "no beacon-lb replica is up: prysm (48 keys) has no endpoint"

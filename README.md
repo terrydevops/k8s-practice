@@ -138,6 +138,14 @@ and correctness through the gateway; its cross-client hash check compares
 below both heads, so a chain split shows as a mismatch. Tenant keys are a
 Secret made by Terraform.
 
+## Beacon API failover (`apps/ethereum/base/beacon-lb.yaml`)
+
+Prysm checks its beacon node once per slot and never fails back, so a dead
+teku cost proposals for up to 12 s. `beacon-lb` (two haproxy replicas) is
+its only endpoint: teku first, lighthouse as backup, 500 ms checks, failed
+connections retried on the backup. The remote VC (teku) fails over per
+request on its own and talks to the beacon nodes directly.
+
 ## SLOs with Pyrra (`apps/ethereum/base/slo-pyrra.yaml`)
 
 Engine API for both pairs (99.9%), remote-VC duties (99%), RPC availability

@@ -286,6 +286,30 @@ spec:
           labels: { severity: ticket }
           annotations:
             summary: "geth p99 scheduler latency above 100ms - CPU saturated"
+    # beacon-lb: prysm's only path to a beacon node (beacon-lb.yaml)
+    - name: beacon-lb
+      rules:
+        # failover worked, but there is no second failover left. While teku
+        # is down, active_servers still reads 1 (the backup in use), so the
+        # signal is teku's own state (seen in the 2026-11-23 drill).
+        - alert: BeaconLbOnBackup
+          expr: max(haproxy_server_status{job="beacon-lb", proxy="beacon_nodes", server="teku", state="UP"}) == 0
+          for: 10m
+          labels: { severity: ticket }
+          annotations:
+            summary: "prysm has been on lighthouse (the backup) for 10m: teku is down or not synced"
+        - alert: BeaconLbNoBeaconNode
+          expr: max(haproxy_backend_status{job="beacon-lb", proxy="beacon_nodes", state="UP"}) == 0
+          for: 1m
+          labels: { severity: page }
+          annotations:
+            summary: "beacon-lb has no beacon node: prysm (48 keys) cannot perform duties"
+        - alert: BeaconLbDown
+          expr: sum(up{job="beacon-lb"}) == 0 or absent(up{job="beacon-lb"})
+          for: 1m
+          labels: { severity: page }
+          annotations:
+            summary: "no beacon-lb replica is up: prysm (48 keys) has no endpoint"
     # from eth-practice group remote-signing
     - name: remote-signing
       rules:
