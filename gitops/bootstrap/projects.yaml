@@ -13,6 +13,7 @@ spec:
     - https://cloudnative-pg.github.io/charts
     - https://charts.chaos-mesh.org
     - https://pyrra-dev.github.io/helm-charts
+    - https://helm.releases.hashicorp.com
   destinations:
     - server: https://kubernetes.default.svc
       namespace: "*"

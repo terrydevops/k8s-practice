@@ -1,0 +1,67 @@
+# Vault: the secrets store web3signer loads its validator keys from
+# (apps/ethereum/base/remote-signer.yaml). Open-source Vault, raft storage.
+#
+# - One replica: a lab. Production runs 3 or 5 raft voters across zones and
+#   auto-unseals through a cloud KMS; here unseal is manual after every Vault
+#   pod start (scripts/vault.sh unseal), and the unseal key lives outside git.
+# - No agent injector: web3signer logs in to Vault itself with its Kubernetes
+#   service account (auth method "kubernetes"), so no token is stored anywhere.
+# - TLS off inside the cluster: a lab shortcut. Production terminates TLS on
+#   Vault's listener and web3signer pins its certificate.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: vault
+  namespace: argocd
+spec:
+  project: platform
+  source:
+    repoURL: https://helm.releases.hashicorp.com
+    chart: vault
+    targetRevision: 0.34.1
+    helm:
+      releaseName: vault
+      valuesObject:
+        injector: { enabled: false }
+        ui: { enabled: true }
+        server:
+          dataStorage: { size: 1Gi }
+          auditStorage: { enabled: false }
+          # lets Vault check service-account tokens (TokenReview) for the
+          # kubernetes auth method
+          authDelegator: { enabled: true }
+          ha:
+            enabled: true
+            replicas: 1
+            raft:
+              enabled: true
+              setNodeId: true
+              config: |
+                ui = true
+                listener "tcp" {
+                  tls_disable     = 1
+                  address         = "[::]:8200"
+                  cluster_address = "[::]:8201"
+                  # Prometheus scrapes without a token
+                  telemetry {
+                    unauthenticated_metrics_access = "true"
+                  }
+                }
+                storage "raft" {
+                  path = "/vault/data"
+                }
+                service_registration "kubernetes" {}
+                telemetry {
+                  prometheus_retention_time = "30s"
+                  disable_hostname          = true
+                }
+        serverTelemetry:
+          serviceMonitor:
+            enabled: true
+            interval: 30s
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: vault
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: ["CreateNamespace=true"]
