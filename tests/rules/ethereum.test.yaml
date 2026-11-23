@@ -360,7 +360,7 @@ tests:
       - eval_time: 28m
         alertname: RemoteVcNotPerformingDuties
         exp_alerts:
-          - exp_labels: { severity: page }
+          - exp_labels: { severity: page, job: remote-vc }   # absent() keeps job
             exp_annotations:
               summary: "remote VC has reported no duties for 20 minutes (not started, crash-looping, or stuck in doppelganger detection) while web3signer has keys loaded"
       - eval_time: 28m
