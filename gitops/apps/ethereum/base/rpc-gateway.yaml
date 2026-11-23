@@ -156,10 +156,10 @@ metadata:
 spec:
   selector:
     matchExpressions:
-      - { key: app.kubernetes.io/name, operator: In, values: [gateway, rpc-prober] }
+      - { key: app.kubernetes.io/name, operator: In, values: [gateway, rpc-prober, beacon-lb] }
   endpoints:
-    # both Services name their port "metrics"; the job is the Service's
-    # name label: gateway and rpc-prober, as in eth-practice
+    # all three Services name their port "metrics"; the job is the Service's
+    # name label: gateway and rpc-prober as in eth-practice, and beacon-lb
     - port: metrics
       interval: 15s
       relabelings:
