@@ -19,7 +19,7 @@
 # - Whichever pair restarts must dial the other: the kill drill of
 #   2026-11-22 split the chain in two when node-0 came back on a new IP and
 #   nobody dialled it. Both sides now dial by DNS name.
-# - Geth's built-in bootnodes are mainnet's: the generated config replaces them.
+# - Geth: discovery off, its one peer is besu as a static node by DNS name.
 # - Teku goes into lighthouse's --boot-nodes twice: as its ENR (discovery) and
 #   as a multiaddr (a direct TCP dial). --libp2p-addresses is deprecated in
 #   lighthouse v8.2; on the rebuild after the Docker reset it never connected.
@@ -78,11 +78,15 @@ spec:
               done
               enr=$(echo "$id" | sed -n 's/.*"enr":"\([^"]*\)".*/\1/p')
               peer=$(echo "$id" | sed -n 's/.*"peer_id":"\([^"]*\)".*/\1/p')
-              # static node by DNS name, not besu's IP: node-0 gets a new IP
+              # Static node by DNS name, not besu's IP: node-0 gets a new IP
               # when it restarts (2026-11-22 kill drill: geth never got its
-              # peer back). Same node ID, host part swapped.
+              # peer back). Same node ID, host part swapped. No bootstrap
+              # nodes and no discovery (--nodiscover): when the DNS lookup
+              # failed mid-restart, geth resolved the node ID through its
+              # discovery table instead, got the bootnode's old IP and kept
+              # dialing it (2026-11-23, debug log "Resolved node ... ip=<old>").
               static=$(echo "$enode" | sed 's/@[^:]*:/@node-0.node:/')
-              printf '[Node.P2P]\nBootstrapNodes = ["%s"]\nBootstrapNodesV5 = []\nStaticNodes = ["%s"]\n' "$enode" "$static" > /peers/geth.toml
+              printf '[Node.P2P]\nBootstrapNodes = []\nBootstrapNodesV5 = []\nStaticNodes = ["%s"]\n' "$static" > /peers/geth.toml
               echo "$enr" > /peers/enr
               echo "/dns4/node-0.node/tcp/9000/p2p/$peer" > /peers/multiaddr
               cat /peers/geth.toml /peers/multiaddr
@@ -117,6 +121,7 @@ spec:
             - --config=/peers/geth.toml
             - --networkid=32382
             - --nat=extip:$(POD_IP)
+            - --nodiscover        # the only peer is the static one, by DNS
             - --gcmode=archive
             - --state.scheme=hash
             - --syncmode=full
