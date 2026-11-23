@@ -1,7 +1,7 @@
 # Plan: Web3Signer keys from Vault (after 2026-11-24)
 
-Decided 2026-11-23. Not started: the signing path stays as it is until after the
-Consensys interview.
+Decided 2026-11-23; brought forward and **done the same day** (commits 86d793c to
+the reload-signers change). Results: drill report section C. Open items below.
 
 ## Goal
 
@@ -40,3 +40,10 @@ memory, never in git, on disk, or on a validator client.
    stop: see the 2026-11-23 finding in the drill report).
 6. Alerts: Vault sealed or unreachable (web3signer cannot load keys at its
    next restart); drill: restart web3signer with Vault down.
+
+## Open after the first version
+
+- TLS on Vault's listener (cert-manager), web3signer pinning it.
+- 3 raft voters; auto-unseal (needs a KMS: not available in kind).
+- Revoke the root token after setup; admin access through a scoped auth method.
+- Vault audit device (who read which key, when).

@@ -146,6 +146,15 @@ its only endpoint: teku first, lighthouse as backup, 500 ms checks, failed
 connections retried on the backup. The remote VC (teku) fails over per
 request on its own and talks to the beacon nodes directly.
 
+## Keys in Vault (`gitops/addons/vault.yaml`, `scripts/vault.sh`)
+
+Web3Signer loads the remote signer's keys from Vault at start: kubernetes auth
+with a projected service-account token (audience `vault`), a policy that reads
+only its own path, no static token anywhere. Key configs in git say where each
+key lives, with no secret in them. Vault: raft, one replica, manual unseal
+(`scripts/vault.sh unseal`, then `reload-signers`); its init output stays in
+`~/.config/k8s-practice/`, outside git. UI on http://localhost:8200 (`scripts/ui.sh`).
+
 ## SLOs with Pyrra (`apps/ethereum/base/slo-pyrra.yaml`)
 
 Engine API for both pairs (99.9%), remote-VC duties (99%), RPC availability

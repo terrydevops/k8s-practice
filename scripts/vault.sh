@@ -5,6 +5,9 @@
 #   scripts/vault.sh unseal     after every vault-0 start (pod restart, kind restart)
 #   scripts/vault.sh setup      kv engine, kubernetes auth, web3signer policy + role
 #   scripts/vault.sh put-keys   write the remote-signer keys (interop 48-63)
+#   scripts/vault.sh reload-signers   after an unseal: web3signer loads keys only at
+#                               start (or on POST /reload); a replica that started
+#                               while Vault was sealed stays keyless until then
 #   scripts/vault.sh status
 #
 # The init output never leaves this machine and is never printed: it goes to
@@ -41,6 +44,7 @@ case "${1:-}" in
         kubectl -n "$NS" exec -i "$POD" -- sh -c 'read -r k; vault operator unseal "$k" >/dev/null'
     done
     v vault status | grep -E '^(Sealed|HA Mode)'
+    echo "next, for any web3signer that started while sealed: $0 reload-signers"
     ;;
   setup)
     vroot vault secrets list | grep -q '^secret/' || vroot vault secrets enable -path=secret kv-v2
@@ -79,6 +83,20 @@ sys.stdout.write("0x%064x" % k)' "$i" |
           'read -r VAULT_TOKEN; export VAULT_TOKEN; read -r key; printf %s "$key" | vault kv put -mount=secret "web3signer/interop-$1" value=- >/dev/null' sh "$i"
     done
     echo "wrote secret/web3signer/interop-48 .. interop-63"
+    ;;
+  reload-signers)
+    # port-forward, not the Service: the web3signer NetworkPolicy admits only
+    # the remote VC on 9000
+    port=19000
+    for p in $(kubectl -n "$APP_NS" get pods -l app.kubernetes.io/name=web3signer -o name); do
+      kubectl -n "$APP_NS" port-forward "$p" "$port:9000" >/dev/null 2>&1 & pf=$!
+      sleep 2
+      curl -s -o /dev/null -w "$p reload: HTTP %{http_code}\n" -X POST "localhost:$port/reload" || true
+      sleep 10
+      curl -s "localhost:$port/healthcheck" | jq -r '"  keys loaded: \(.checks[] | select(.id=="keys-check") | .checks[0].data["keys-loaded"]), outcome \(.outcome)"' || true
+      kill "$pf" 2>/dev/null || true
+      port=$((port+1))
+    done
     ;;
   status)
     v vault status || true
