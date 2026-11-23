@@ -21,6 +21,7 @@ spec:
     metadata:
       labels: { app.kubernetes.io/name: beacon-lb }
     spec:
+      terminationGracePeriodSeconds: 30
       securityContext:
         runAsNonRoot: true
         seccompProfile: { type: RuntimeDefault }
@@ -53,6 +54,17 @@ spec:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
             capabilities: { drop: ["ALL"] }
+          # Graceful rollout. On SIGTERM haproxy stops at once, while the
+          # Service still sends it connections for a moment: the first
+          # rollout cost prysm 4 duty submissions ("connection refused",
+          # 2026-11-23 06:44). Wait until the endpoint is gone, then a soft
+          # stop (SIGUSR1 to the master): in-flight requests finish, idle
+          # keep-alive connections close. The event stream is cut by SIGTERM
+          # after that; prysm reconnects it.
+          lifecycle:
+            preStop:
+              exec:
+                command: ["sh", "-c", "sleep 5; kill -USR1 1; sleep 3"]
           volumeMounts:
             - { name: config, mountPath: /usr/local/etc/haproxy/haproxy.cfg, subPath: haproxy.cfg, readOnly: true }
       volumes:
