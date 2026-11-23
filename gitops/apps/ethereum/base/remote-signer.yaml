@@ -20,6 +20,14 @@
 # EIP-3076 slashing-protection history from the old client; not done here.
 
 # ---- web3signer --------------------------------------------------------------
+# Its own service account: Vault's kubernetes auth role "web3signer" is bound
+# to it (scripts/vault.sh setup). It needs no Kubernetes API access.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: web3signer
+automountServiceAccountToken: false
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:

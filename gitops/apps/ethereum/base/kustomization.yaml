@@ -24,6 +24,26 @@ configMapGenerator:
       - rpc/haproxy.cfg
       - rpc/health-sidecar.mjs
       - rpc/prober.mjs
+  # web3signer key configs: where each key lives in Vault and how to log in.
+  # No secrets in them. Hashed name: a change rolls web3signer.
+  - name: web3signer-keys
+    files:
+      - web3signer-keys/interop-48.yaml
+      - web3signer-keys/interop-49.yaml
+      - web3signer-keys/interop-50.yaml
+      - web3signer-keys/interop-51.yaml
+      - web3signer-keys/interop-52.yaml
+      - web3signer-keys/interop-53.yaml
+      - web3signer-keys/interop-54.yaml
+      - web3signer-keys/interop-55.yaml
+      - web3signer-keys/interop-56.yaml
+      - web3signer-keys/interop-57.yaml
+      - web3signer-keys/interop-58.yaml
+      - web3signer-keys/interop-59.yaml
+      - web3signer-keys/interop-60.yaml
+      - web3signer-keys/interop-61.yaml
+      - web3signer-keys/interop-62.yaml
+      - web3signer-keys/interop-63.yaml
   - name: beacon-lb
     files:
       - beacon-lb/haproxy.cfg
