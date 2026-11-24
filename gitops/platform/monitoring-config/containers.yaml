@@ -1,0 +1,40 @@
+# Container memory, the two eth-practice alerts that kube-prometheus-stack's
+# own rules do not replace. Its defaults cover the node (NodeMemoryHighUtilization,
+# NodeCPUHighUsage, NodeFilesystem*), crash loops (KubePodCrashLooping) and
+# missing scrapes (TargetDown), but nothing says "this container was killed
+# for memory" or "this one is about to be".
+#
+# Changed from eth-practice for Kubernetes: the limit comes from
+# kube-state-metrics (the kubelet's cAdvisor does not export
+# container_spec_memory_limit_bytes here), and series are per
+# namespace/pod/container instead of per docker container name.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: containers
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  groups:
+    - name: containers
+      rules:
+        # one kill is worth a ticket: a pod that restarts once and recovers
+        # never reaches KubePodCrashLooping
+        - alert: ContainerOomKilled
+          expr: sum by (namespace, pod, container) (increase(container_oom_events_total{container!=""}[10m])) > 0
+          labels: { severity: ticket }
+          annotations:
+            summary: "{{ $labels.namespace }}/{{ $labels.pod }} container {{ $labels.container }} was OOM-killed"
+        # working set close to the limit = the next OOM candidate. Containers
+        # with no memory limit have no series on the right side and drop out.
+        - alert: ContainerMemoryNearLimit
+          expr: >
+            max by (namespace, pod, container) (container_memory_working_set_bytes{container!="", container!="POD"})
+            / on (namespace, pod, container)
+            max by (namespace, pod, container) (kube_pod_container_resource_limits{resource="memory"})
+            > 0.90
+          for: 10m
+          labels: { severity: ticket }
+          annotations:
+            summary: "{{ $labels.namespace }}/{{ $labels.pod }} container {{ $labels.container }} is at {{ $value | humanizePercentage }} of its memory limit"

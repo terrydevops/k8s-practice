@@ -2,6 +2,7 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
   - argocd.yaml
+  - containers.yaml
 # platform dashboards, in eth-practice's folders: Logs (filters on "service"),
 # Machine (host boards; the generic Node Exporter Full picks job and node
 # from variables). Kubernetes-level boards are kube-prometheus-stack's own,
