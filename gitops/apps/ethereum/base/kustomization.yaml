@@ -14,6 +14,7 @@ resources:
   - slashing-pg.yaml
   - rpc-gateway.yaml
   - beacon-lb.yaml
+  - duty.yaml
 # Grafana's sidecar loads any ConfigMap labelled grafana_dashboard=1, from any
 # namespace; its grafana_folder annotation picks the folder.
 configMapGenerator:
@@ -98,6 +99,10 @@ configMapGenerator:
   - name: beacon-lb
     files:
       - beacon-lb/haproxy.cfg
+  # hashed name: a change to the script rolls the exporter
+  - name: duty-exporter
+    files:
+      - duty/duty-exporter.mjs
   # Grafana folders follow eth-practice (monitoring/grafana): Clients,
   # Clients/Lighthouse, Devnet, plus Validators, here; Logs, Machine and Kubernetes come from
   # the platform (platform/monitoring-config, kube-prometheus-stack). One
@@ -148,6 +153,7 @@ configMapGenerator:
     files:
       - dashboards/validator.json
       - dashboards/remote-signing.json
+      - dashboards/maintenance-window.json
       - dashboards/lighthouse/lighthouse-validator-monitor.json
     options:
       disableNameSuffixHash: true

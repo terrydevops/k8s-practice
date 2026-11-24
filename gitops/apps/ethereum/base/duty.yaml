@@ -1,0 +1,76 @@
+# Upcoming validator duties per signer group, for picking a maintenance
+# window (dashboard "Maintenance Window", folder Validators).
+#
+# Grafana and logs say how the validators did; only the Beacon API says what
+# they are about to do. This reads proposer, attester and sync-committee
+# duties for the rest of this epoch and the next one, and exposes them per
+# group (prysm 0-47, remote VC 48-63): the unit that is stopped together.
+#
+# It reads the beacon node only: no keys, no signer access, no write calls.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: duty-exporter
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app.kubernetes.io/name: duty-exporter }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: duty-exporter }
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: exporter
+          image: node:26.8.1-alpine
+          command: ["node", "/app/duty-exporter.mjs"]
+          env:
+            # teku on the validating pair; any beacon node gives the same duties
+            - { name: BEACON_URL, value: "http://node-0.node:5051" }
+            # validator index ranges per signer group (interop keys: index = key number)
+            - { name: GROUPS, value: "prysm:0-47,remote-vc:48-63" }
+          ports:
+            - { name: metrics, containerPort: 9601 }
+          resources:
+            requests: { cpu: 10m, memory: 48Mi }
+            limits: { memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            - { name: config, mountPath: /app/duty-exporter.mjs, subPath: duty-exporter.mjs, readOnly: true }
+      volumes:
+        - name: config
+          configMap: { name: duty-exporter }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: duty-exporter
+  labels: { app.kubernetes.io/name: duty-exporter }
+spec:
+  selector: { app.kubernetes.io/name: duty-exporter }
+  ports:
+    - { name: metrics, port: 9601 }
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: duty-exporter
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  selector:
+    matchLabels: { app.kubernetes.io/name: duty-exporter }
+  endpoints:
+    # shorter than a slot (12 s): slot offsets move every slot
+    - port: metrics
+      interval: 6s
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_service_label_app_kubernetes_io_name]
+          targetLabel: job
