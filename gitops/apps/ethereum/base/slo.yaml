@@ -143,6 +143,14 @@ spec:
           labels: { severity: page }
           annotations:
             summary: "archive rpc correctness probe divergence"
+        # the prober leaves warm-up failures out of the SLO (see prober.mjs);
+        # this is what keeps that from hiding a backend that never comes up
+        - alert: RpcProberNeverWarm
+          expr: min by (class) (rpc_probe_warm{job="rpc-prober"}) == 0
+          for: 15m
+          labels: { severity: ticket }
+          annotations:
+            summary: "rpc prober has had no successful {{ $labels.class }} probe since it started - the RPC SLO is not measuring"
         # with the gateway or prober gone the RPC SLOs read "no data", which
         # alerts nobody: flying blind is worse than a false page
         - alert: SloMeasurementBlind

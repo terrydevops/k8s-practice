@@ -72,6 +72,27 @@ async function head() {
 }
 const randomHeight = (n) => '0x' + (1 + Math.floor(Math.random() * n)).toString(16)
 
+// Warm-up: a class counts toward the SLO only after its first successful
+// probe in this process. Before that the backend has never served this prober
+// (a new cluster, archive node still starting), and those failures are not an
+// outage users saw: on the 2026-11-28 rebuild 20 of them put a 99.9% budget at
+// -590% for the first 16 hours. They are still counted, in their own series,
+// and rpc_probe_warm stays 0 so an alert can say "never became ready"
+// (RpcProberNeverWarm in slo.yaml). After the first success every failure
+// counts, for as long as this process lives.
+const warm = { point: false, trace: false }
+set('rpc_probe_warm', { class: 'point' }, 0)
+set('rpc_probe_warm', { class: 'trace' }, 0)
+function record(cls, r) {
+  if (!warm[cls]) {
+    if (!r.ok) { inc('rpc_probe_warmup_failures_total', { class: cls }); return }
+    warm[cls] = true
+    set('rpc_probe_warm', { class: cls }, 1)
+  }
+  inc('rpc_probe_requests_total', { class: cls, outcome: r.ok ? 'success' : 'error' })
+  observe('rpc_probe_duration_seconds', { class: cls }, r.dt)
+}
+
 // point-read SLI: balance of a known account at a random historical height.
 // a pruned node fails this beyond its horizon; the gateway being down or the
 // node answering with an error both count against availability.
@@ -79,8 +100,7 @@ async function pointProbe() {
   const n = await head()
   if (n === 0) return // chain has not started yet - nothing to measure
   const r = n ? await rpc(GATEWAY, 'eth_getBalance', [ACCOUNT, randomHeight(n)]) : { ok: false, dt: 0 }
-  inc('rpc_probe_requests_total', { class: 'point', outcome: r.ok ? 'success' : 'error' })
-  observe('rpc_probe_duration_seconds', { class: 'point' }, r.dt)
+  record('point', r)
 }
 
 // trace SLI: block trace at a random historical height, routed by the
@@ -91,8 +111,7 @@ async function traceProbe() {
   const r = n
     ? await rpc(GATEWAY, 'debug_traceBlockByNumber', [randomHeight(n), { tracer: 'callTracer' }], 60000)
     : { ok: false, dt: 0 }
-  inc('rpc_probe_requests_total', { class: 'trace', outcome: r.ok ? 'success' : 'error' })
-  observe('rpc_probe_duration_seconds', { class: 'trace' }, r.dt)
+  record('trace', r)
 }
 
 // correctness: a wrong answer is worse than no answer. divergence sets the
