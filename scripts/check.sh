@@ -20,7 +20,10 @@ PROMTOOL=prom/prometheus:v3.14.0
 PYTHON=python:3.13.13-alpine3.22
 CRDS_CATALOG=https://raw.githubusercontent.com/datreeio/CRDs-catalog/6e340600b8bfce7a453522e14b4d10f3c74cdc16
 
-work=$(mktemp -d)
+# under the repo, not /var/folders: colima shares only the home directory with
+# its VM, and a system temp dir is mounted into the tool containers empty
+mkdir -p .local
+work=$(mktemp -d "$PWD/.local/check.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 failed=""
 
