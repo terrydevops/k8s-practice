@@ -9,7 +9,10 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 PRYSMCTL_IMAGE=gcr.io/offchainlabs/prysm/cmd/prysmctl:v7.1.7
 OUT=gitops/apps/ethereum/overlays/local/genesis
-work=$(mktemp -d)
+# under the repo, not /var/folders: colima shares only the home directory with
+# its VM, so a system temp dir would arrive in the container empty
+mkdir -p .local
+work=$(mktemp -d "$PWD/.local/genesis.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 
 cp chain/cl-config.yaml "$work/cl-config.yaml"
