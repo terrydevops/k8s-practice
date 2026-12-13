@@ -1,30 +1,11 @@
 # Trivy findings accepted on purpose, one entry per file, each with its reason.
 # Everything else at HIGH/CRITICAL fails CI (.github/workflows/ci.yml, job trivy).
 #
-# KSV-0014 (readOnlyRootFilesystem not set). Our own small workloads already
-# run read-only (beacon-lb, rpc-gateway, duty-exporter, alert-sink). The
-# entries below are the upstream clients and their init steps: each writes
-# somewhere in its image filesystem (JVM temp files for besu, teku and
-# web3signer, flyway's own state, the busybox prepare steps), and which paths
-# need an emptyDir has not been worked out and tested on the running devnet.
-# Turning it on untested could stop the signers or the beacon pairs. To fix:
-# per container, find the written paths, mount emptyDirs there, set
-# readOnlyRootFilesystem: true, verify in the cluster, then delete the entry.
-# The pods already run non-root, with all capabilities dropped, no privilege
-# escalation and seccomp RuntimeDefault (restricted Pod Security).
-misconfigurations:
-  - id: KSV-0014
-    paths: ["gitops/apps/ethereum/base/node.yaml"]
-    statement: "prepare (busybox), besu, teku: read-only root not yet tested"
-  - id: KSV-0014
-    paths: ["gitops/apps/ethereum/base/archive.yaml"]
-    statement: "prepare (busybox), geth-init, geth, lighthouse: read-only root not yet tested"
-  - id: KSV-0014
-    paths: ["gitops/apps/ethereum/base/validator.yaml"]
-    statement: "prysm validator client: read-only root not yet tested"
-  - id: KSV-0014
-    paths: ["gitops/apps/ethereum/base/remote-signer.yaml"]
-    statement: "web3signer, its migrations and flyway init containers, remote-vc (teku): read-only root not yet tested"
-  - id: KSV-0014
-    paths: ["gitops/apps/ethereum/base/web3signer-prysm.yaml"]
-    statement: "web3signer, its migrations and flyway init containers: read-only root not yet tested"
+# Empty since 2026-12-13. The KSV-0014 entries (readOnlyRootFilesystem not
+# set) for the upstream clients and their init containers are gone: every
+# container now runs with a read-only root filesystem. The paths each one
+# writes were found from the containers' overlay upper dirs on the running
+# devnet and given emptyDirs (the JVMs' /tmp); the change was rolled out and
+# checked there before it was committed. A new entry needs a reason that
+# names what was tried.
+misconfigurations: []
