@@ -200,7 +200,8 @@ Started by hand, never synced automatically. Reports in `docs/drills/`:
 
 Every kustomize directory rendered and checked with `kubeconform -strict`
 (Kubernetes and CRD schemas), every PrometheusRule parsed by promtool, and
-the unit tests in `tests/rules` run. Each tool runs in a pinned container.
+the unit tests in `tests/rules` run. Each tool runs in a container pinned by
+tag and digest.
 The tests pin down today's bugs, and each was shown to fail on the buggy
 version: the alert that could never fire, the SLO gap that paged, the
 no-primary alert that could never fire, a page on every validator-client
@@ -219,10 +220,16 @@ needs, and every action pinned to a full commit SHA:
   `policy/tests` (a passing and a failing fixture per rule), checks that every
   failing fixture of a deny rule really makes the gate exit non-zero, then
   tests the rendered `ethereum` overlay in its namespace (`ethereum-local-app`).
-- **gitleaks** over the PR's commits (`.gitleaks.toml`: default rules).
-- **trivy** `fs`: dependencies, secrets and misconfiguration, HIGH and
-  CRITICAL, fails the job. Accepted findings would go in `.trivyignore.yaml`,
-  one entry per file with the reason; it is empty.
+- **gitleaks**: `scripts/gitleaks.sh` over the PR's commits (the whole
+  history on a push to main; `.gitleaks.toml`: default rules).
+- **trivy**: `scripts/trivy.sh`, `fs`: dependencies, secrets and
+  misconfiguration, HIGH and CRITICAL, fails the job. Accepted findings would
+  go in `.trivyignore.yaml`, one entry per file with the reason; it is empty.
+- Both run the tool's image pinned by tag and digest. They replaced
+  gitleaks-action and trivy-action: read at the pinned SHAs, gitleaks-action
+  downloads the gitleaks tarball with no checksum check, and trivy-action's
+  installer checks the tarball only against a checksums file from the same
+  release.
 - **workflows**: `scripts/workflows.sh`. zizmor (security audit of
   `.github/workflows` and `.github/dependabot.yml`; `.github/zizmor.yml`
   requires a commit SHA for every action, GitHub's own included) and
@@ -237,12 +244,15 @@ needs, and every action pinned to a full commit SHA:
   check fails on any other import (a bare name resolves through
   `node_modules` or a registry: dependency confusion, typosquatting), on a
   non-literal `import()`/`require()`, and on a `package.json` without a
-  lockfile. Terraform: `terraform init -backend=false -lockfile=readonly`
+  lockfile. Every container image in `scripts/` and `.githooks/` must be
+  `name:tag@sha256:<digest>` (Dependabot does not read shell scripts: bump
+  tag and digest together by hand). Terraform:
+  `terraform init -backend=false -lockfile=readonly`
   (pinned release, sha256 checked) in every env, so a provider changes only
   through a `.terraform.lock.hcl` diff. Negative fixtures in `tests/deps`:
-  bad imports, a `package.json` with no lockfile, a provider missing from the
-  lockfile, a version that does not match it, a hash that does not match the
-  package the registry serves.
+  bad imports, a `package.json` with no lockfile, tag-only images, a provider
+  missing from the lockfile, a version that does not match it, a hash that
+  does not match the package the registry serves.
 - **Dependabot** (`.github/dependabot.yml`): GitHub Actions and Terraform,
   weekly, with a 7-day cooldown (a release is proposed only once it is a week
   old; security updates are not delayed). Actions stay pinned by SHA.

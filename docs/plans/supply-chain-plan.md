@@ -84,7 +84,9 @@ that already limits what a bad image could send out.
 **Phase 1 status (2026-12-13): done, with these limits.**
 
 - [x] `ci.yml`: `permissions: {}`, per-job grants, actions pinned by SHA (checkout v7.0.1,
-      gitleaks-action v3.0.0, trivy-action v0.36.0).
+      gitleaks-action v3.0.0, trivy-action v0.36.0). Both actions were later replaced by
+      `scripts/gitleaks.sh` and `scripts/trivy.sh` running digest-pinned images: the actions
+      download the binary with no checksum (gitleaks) or one from the same release (trivy).
 - [x] gitleaks on the PR's commits, `.gitleaks.toml` (default rules); `.githooks/pre-commit`,
       enabled with `scripts/hooks.sh` (no Makefile in this repo).
 - [x] Trivy `fs` (trivy v0.76.2), fails on HIGH/CRITICAL. No accepted findings
@@ -164,6 +166,7 @@ that already limits what a bad image could send out.
 | A PR runs its own code with the base repo's token ("pwn request") | No `pull_request_target`; `permissions: {}` at the top, read-only per job, `persist-credentials: false`; zizmor fails on dangerous triggers and leftover credentials | Required reviews and status checks are repository settings, listed in the README, not applied |
 | Attacker text (PR title, branch name) pasted into a `run:` script | zizmor template-injection and actionlint untrusted-input checks fail the job | - |
 | A poisoned release is adopted the day it ships | Dependabot (Actions, Terraform) with a 7-day cooldown; updates arrive as PRs through the same CI | Same cooldown for upstream images (phase 3) |
+| A CI tool swapped at download or a tool image re-tagged | gator and Terraform: release binaries checked against a pinned sha256; every other tool (zizmor, actionlint, gitleaks, trivy, kubeconform, promtool, python, prysmctl, alpine) runs as `name:tag@sha256:...`; `scripts/deps.sh` fails on a tag-only image in `scripts/` or `.githooks/` | Dependabot does not read shell scripts: image digests are bumped by hand (`docker buildx imagetools inspect`); no signature check on the tool images yet (phase 3 intake) |
 | Someone weakens the checks in the same PR | `CODEOWNERS` on `.github/`, `scripts/`, `policy/`, fixtures, accepted findings, lockfiles, `gitops/bootstrap/` | Enforced only once code-owner review is required (setting) |
 | Dependency confusion / typosquatting in our scripts | The `.mjs` scripts import only `node:` built-ins; `scripts/deps.sh` fails on any other import, non-literal `import()`/`require()`, or a `package.json` without a lockfile | If a script ever needs a package: lockfile, `npm ci --ignore-scripts`, registry pinned in `.npmrc`; or ship it in our own image (phase 2) |
 | A Terraform provider swapped or silently upgraded | `.terraform.lock.hcl` in each env; CI runs `terraform init -lockfile=readonly` (pinned Terraform, sha256 checked), so a version or hash change fails without a lockfile diff | Lockfiles hold the `h1:` hash for one platform only; `terraform providers lock -platform=...` for linux and darwin when the EKS envs arrive |
