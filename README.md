@@ -206,6 +206,42 @@ version: the alert that could never fire, the SLO gap that paged, the
 no-primary alert that could never fire, a page on every validator-client
 restart, and "flapping" on a single restart.
 
+## CI and policy (`.github/workflows/ci.yml`, `policy/`)
+
+Phase 1 of `docs/plans/supply-chain-plan.md`. On every pull request and push
+to main, with `permissions: {}` at the top, each job granted only what it
+needs, and every action pinned to a full commit SHA:
+
+- **manifests**: `scripts/check.sh` (above).
+- **policy**: `scripts/policy.sh`. Gatekeeper ConstraintTemplates and
+  Constraints in `policy/`, run with gator (pinned release, sha256 checked).
+  The same files are meant for the cluster in phase 4. It runs the Suites in
+  `policy/tests` (a passing and a failing fixture per rule), checks that every
+  failing fixture of a deny rule really makes the gate exit non-zero, then
+  tests the rendered `ethereum` overlay in its namespace (`ethereum-local-app`).
+- **gitleaks** over the PR's commits (`.gitleaks.toml`: default rules).
+- **trivy** `fs`: dependencies, secrets and misconfiguration, HIGH and
+  CRITICAL, fails the job. Accepted findings are in `.trivyignore.yaml`,
+  one entry per file with the reason.
+
+| Rule | Action | Checks |
+|---|---|---|
+| `pod-hardening` | deny | runAsNonRoot, seccomp RuntimeDefault, no privileged container, no hostNetwork |
+| `container-resources` | deny | app containers: CPU and memory requests, memory limit |
+| `init-container-resources` | warn | the same for init containers (none set them yet) |
+| `signer-identity` | deny | only the Web3Signer service accounts may get a Vault-audience token; each is used only by its own signer pods |
+| `validator-no-secrets` | deny | the validator clients (prysm, remote VC) mount no Secret and get no Vault token |
+| `image-digest` | warn | images from `ghcr.io/terrydevops/` by digest; warn until phases 2-3 |
+
+Constraints match the `ethereum-*` namespaces only. Terraform has no policy
+yet: today it only creates a kind cluster and ArgoCD, with nothing that a
+rule like "no 0.0.0.0/0 ingress" or "encrypted buckets" could check; conftest
+on `terraform show -json` comes with the EKS module.
+
+Locally: `scripts/check.sh`, `scripts/policy.sh`, and `scripts/hooks.sh` once,
+which turns on `.githooks/pre-commit` (gitleaks on the staged changes).
+Tool versions: `.tool-versions`.
+
 ## Design choices
 
 - **besu and teku in one pod.** The Engine API stays on localhost and the JWT
