@@ -1,0 +1,17 @@
+# requests set, but no memory limit: a JVM init step (flyway) could grow
+# until the node runs short
+apiVersion: v1
+kind: Pod
+metadata: { name: init-no-limit, namespace: ethereum-local-app }
+spec:
+  initContainers:
+    - name: init
+      image: busybox:1.37.0
+      resources:
+        requests: { cpu: 10m, memory: 16Mi }
+  containers:
+    - name: app
+      image: busybox:1.37.0
+      resources:
+        requests: { cpu: 10m, memory: 32Mi }
+        limits: { memory: 64Mi }

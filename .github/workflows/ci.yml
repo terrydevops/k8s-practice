@@ -1,0 +1,112 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Nothing by default; each job asks for what it needs.
+permissions: {}
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+# Every action is pinned to a full commit SHA (a tag can be moved: tj-actions,
+# March 2025). Tool versions: .tool-versions.
+jobs:
+  manifests:
+    name: manifests (kustomize, kubeconform, promtool rule tests)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # the same script as locally; every tool runs in a pinned container
+      - name: scripts/check.sh
+        run: scripts/check.sh
+
+  policy:
+    name: policy (gator verify, negative fixtures, rendered overlays)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # downloads the pinned gator release and checks its sha256 first
+      - name: scripts/policy.sh
+        run: scripts/policy.sh </dev/null
+
+  workflows:
+    name: workflows (zizmor, actionlint, negative fixtures)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # zizmor and actionlint in containers pinned by digest
+      - name: scripts/workflows.sh
+        run: scripts/workflows.sh
+        env:
+          # read-only (contents: read): zizmor's online audits, such as
+          # impostor commits and known-vulnerable actions, query the API
+          GH_TOKEN: ${{ github.token }}
+
+  dependencies:
+    name: dependencies (node built-ins only, Terraform lockfiles, negative fixtures)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # downloads the pinned Terraform release and checks its sha256 first
+      - name: scripts/deps.sh
+        run: scripts/deps.sh
+
+  gitleaks:
+    name: gitleaks (the PR's commits)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # gitleaks image pinned by digest (was gitleaks-action, which downloads
+      # the binary without a checksum). A PR: its own commits; a push to main:
+      # the whole history.
+      - name: scripts/gitleaks.sh
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ -n "$BASE" ]; then scripts/gitleaks.sh "$BASE..$HEAD"; else scripts/gitleaks.sh; fi
+
+  trivy:
+    name: trivy (dependencies, secrets, misconfiguration)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Trivy image pinned by digest (was trivy-action, whose installer checks
+      # the tarball only against a checksums file from the same release)
+      - name: scripts/trivy.sh
+        run: scripts/trivy.sh

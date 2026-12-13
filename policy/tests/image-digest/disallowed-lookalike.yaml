@@ -1,0 +1,7 @@
+# a prefix that only looks like ours
+apiVersion: v1
+kind: Pod
+metadata: { name: lookalike, namespace: ethereum-local-app }
+spec:
+  containers:
+    - { name: app, image: "ghcr.io/terrydevops-evil/duty-exporter@sha256:0000000000000000000000000000000000000000000000000000000000000000" }

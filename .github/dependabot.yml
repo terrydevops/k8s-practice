@@ -1,0 +1,36 @@
+# Dependabot version updates. Every update arrives as a PR and goes through
+# the same CI as any change; nothing is merged automatically.
+#
+# cooldown: a release is proposed only once it is 7 days old. Most poisoned
+# releases (tj-actions/changed-files, the npm "shai-hulud" packages) were
+# found and pulled within days; waiting lets someone else find them first.
+# Security updates are not delayed (cooldown applies to version updates only).
+version: 2
+updates:
+  # Actions stay pinned to a full commit SHA; Dependabot moves the SHA and the
+  # "# vX.Y.Z" comment together.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: ci
+
+  # Terraform providers. A provider is declared in a module and locked in each
+  # env's .terraform.lock.hcl; scripts/deps.sh fails a PR whose providers do
+  # not match the lockfile, so a module bump needs the env lockfiles updated
+  # in the same PR (`terraform init -upgrade` there).
+  - package-ecosystem: terraform
+    directories:
+      - /envs/local/cluster
+      - /envs/local/gitops
+      - /modules/cluster-kind
+      - /modules/gitops-bootstrap
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: terraform

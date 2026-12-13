@@ -1,0 +1,11 @@
+# Trivy findings accepted on purpose, one entry per file, each with its reason.
+# Everything else at HIGH/CRITICAL fails CI (.github/workflows/ci.yml, job trivy).
+#
+# Empty since 2026-12-13. The KSV-0014 entries (readOnlyRootFilesystem not
+# set) for the upstream clients and their init containers are gone: every
+# container now runs with a read-only root filesystem. The paths each one
+# writes were found from the containers' overlay upper dirs on the running
+# devnet and given emptyDirs (the JVMs' /tmp); the change was rolled out and
+# checked there before it was committed. A new entry needs a reason that
+# names what was tried.
+misconfigurations: []

@@ -1,0 +1,27 @@
+apiVersion: test.gatekeeper.sh/v1alpha1
+kind: Suite
+metadata: { name: validator-no-secrets }
+tests:
+  - name: validator-no-secrets
+    template: ../../templates/no-secrets.yaml
+    constraint: ../../constraints/validator-no-secrets.yaml
+    cases:
+      - name: allowed
+        object: allowed.yaml
+        assertions: [{ violations: no }]
+      - name: other-workload-not-selected
+        object: allowed-other-workload.yaml
+        assertions: [{ violations: no }]
+      - name: keystore-secrets
+        object: disallowed-keystore.yaml
+        assertions:
+          - { violations: 3 }
+          - { violations: 1, message: "volume keystores mounts Secret validator-keystores" }
+          - { violations: 1, message: "projected volume more includes Secret" }
+          - { violations: 1, message: "envFrom reads Secret wallet-password" }
+      - name: vault-token-and-secret-env
+        object: disallowed-vault.yaml
+        assertions:
+          - { violations: 2 }
+          - { violations: 1, message: "requests a token for audience vault" }
+          - { violations: 1, message: "env KEY reads Secret interop-48" }

@@ -1,0 +1,16 @@
+# a non-signer asking for a Vault login token
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: duty-exporter, namespace: ethereum-local-app }
+spec:
+  selector: { matchLabels: { app.kubernetes.io/name: duty-exporter } }
+  template:
+    metadata: { labels: { app.kubernetes.io/name: duty-exporter } }
+    spec:
+      containers:
+        - { name: exporter, image: node:26.8.1-alpine }
+      volumes:
+        - name: vault-token
+          projected:
+            sources:
+              - serviceAccountToken: { audience: vault, path: token }

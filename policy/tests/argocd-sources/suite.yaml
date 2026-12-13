@@ -1,0 +1,53 @@
+apiVersion: test.gatekeeper.sh/v1alpha1
+kind: Suite
+metadata: { name: argocd-sources }
+# messages are regular expressions
+tests:
+  - name: argocd-sources
+    template: ../../templates/argocd-sources.yaml
+    constraint: ../../constraints/argocd-sources.yaml
+    cases:
+      - name: helm-exact-version
+        object: allowed-helm.yaml
+        assertions: [{ violations: no }]
+      - name: git-main
+        object: allowed-git.yaml
+        assertions: [{ violations: no }]
+      - name: git-commit-sha
+        object: allowed-git-commit.yaml
+        assertions: [{ violations: no }]
+      - name: applicationset
+        object: allowed-applicationset.yaml
+        assertions: [{ violations: no }]
+      - name: appproject
+        object: allowed-appproject.yaml
+        assertions: [{ violations: no }]
+      - name: other-namespace
+        object: allowed-other-namespace.yaml
+        assertions: [{ violations: no }]
+      - name: lookalike-helm-repo
+        object: disallowed-lookalike-helm-repo.yaml
+        assertions: [{ violations: 1, message: "which is not an allowed Helm repo" }]
+      - name: chart-range
+        object: disallowed-chart-range.yaml
+        assertions: [{ violations: 1, message: "targetRevision \"7\\.\\*\" is not an exact version" }]
+      - name: chart-no-version
+        object: disallowed-chart-no-version.yaml
+        assertions: [{ violations: 1, message: "targetRevision \"\" is not an exact version" }]
+      - name: git-other-repo
+        object: disallowed-git-repo.yaml
+        assertions: [{ violations: 1, message: "is not an allowed git repo" }]
+      - name: git-branch
+        object: disallowed-git-branch.yaml
+        assertions: [{ violations: 1, message: "targetRevision \"feature-x\" is not one of" }]
+      - name: applicationset-other-repos
+        object: disallowed-applicationset.yaml
+        assertions:
+          - { violations: 4 }
+          - { violations: 1, message: "git generator https://github.com/someone-else/k8s-practice.git is not an allowed git repo" }
+          - { violations: 1, message: "git source https://github.com/someone-else/k8s-practice.git is not an allowed git repo" }
+          - { violations: 1, message: "from https://charts.example.invalid, which is not an allowed Helm repo" }
+          - { violations: 1, message: "targetRevision \">=1.0.0\" is not an exact version" }
+      - name: appproject-wildcard
+        object: disallowed-appproject-wildcard.yaml
+        assertions: [{ violations: 1, message: "sourceRepos entry \"\\*\" is not an allowed repo" }]

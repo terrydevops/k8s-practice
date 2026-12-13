@@ -1,0 +1,15 @@
+# this repo, but an unreviewed branch
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: alerting
+  namespace: argocd
+spec:
+  project: platform
+  source:
+    repoURL: git://k8s-practice-git/k8s-practice.git
+    targetRevision: "feature-x"
+    path: gitops/platform/alerting
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring

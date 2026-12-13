@@ -1,0 +1,21 @@
+apiVersion: test.gatekeeper.sh/v1alpha1
+kind: Suite
+metadata: { name: init-container-resources }
+tests:
+  - name: init-container-resources
+    template: ../../templates/container-resources.yaml
+    constraint: ../../constraints/init-container-resources.yaml
+    cases:
+      - name: allowed
+        object: allowed.yaml
+        assertions: [{ violations: no }]
+      - name: missing
+        object: disallowed.yaml
+        assertions:
+          - { violations: 3 }
+          - { violations: 3, message: "initContainers init has no" }
+      - name: no-memory-limit
+        object: disallowed-no-limit.yaml
+        assertions:
+          - { violations: 1 }
+          - { violations: 1, message: "initContainers init has no memory limit" }

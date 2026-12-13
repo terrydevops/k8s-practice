@@ -1,0 +1,112 @@
+# Key custody, Vault side. Vault's kubernetes auth roles "web3signer" and
+# "web3signer-prysm" (scripts/vault.sh setup) are each bound to the service
+# account of the same name in the app namespace, audience "vault". Whoever
+# runs a pod as one of those service accounts can read that group's keys.
+#
+#  - only the listed signer service accounts may request a token with the
+#    Vault audience;
+#  - a signer service account may only be used by its own signer pods
+#    (pod label app.kubernetes.io/name, the label its NetworkPolicy and
+#    Service select on).
+#
+# Not covered: which Vault role a key config (web3signer-keys ConfigMaps,
+# kubernetesRole) names. Vault itself refuses a role whose bound service
+# account does not match, so a wrong role there fails to load, not leaks.
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: k8ssigneridentity
+spec:
+  crd:
+    spec:
+      names:
+        kind: K8sSignerIdentity
+      validation:
+        openAPIV3Schema:
+          type: object
+          properties:
+            vaultAudience:
+              type: string
+            podLabel:
+              description: the pod label that names the workload
+              type: string
+            signers:
+              type: array
+              items:
+                type: object
+                properties:
+                  serviceAccount: { type: string }
+                  podLabelValue: { type: string }
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      libs:
+        - |
+          package lib.workload
+
+          # Gatekeeper libs belong to one template: this block is copied into
+          # every template in policy/templates; keep the copies identical.
+
+          # the pod spec of a Pod or of any workload's pod template
+          pod_spec(obj) = spec {
+            obj.kind == "Pod"
+            spec := obj.spec
+          }
+          pod_spec(obj) = spec {
+            template_kinds[obj.kind]
+            spec := obj.spec.template.spec
+          }
+          pod_spec(obj) = spec {
+            obj.kind == "CronJob"
+            spec := obj.spec.jobTemplate.spec.template.spec
+          }
+
+          pod_labels(obj) = labels {
+            obj.kind == "Pod"
+            labels := object.get(obj.metadata, "labels", {})
+          }
+          pod_labels(obj) = labels {
+            template_kinds[obj.kind]
+            labels := object.get(obj.spec.template, ["metadata", "labels"], {})
+          }
+          pod_labels(obj) = labels {
+            obj.kind == "CronJob"
+            labels := object.get(obj.spec.jobTemplate.spec.template, ["metadata", "labels"], {})
+          }
+
+          template_kinds := {"Deployment", "StatefulSet", "DaemonSet", "ReplicaSet", "ReplicationController", "Job"}
+
+          # every container: init, app and ephemeral
+          containers(spec) = c {
+            c := array.concat(
+              array.concat(object.get(spec, "initContainers", []), object.get(spec, "containers", [])),
+              object.get(spec, "ephemeralContainers", []))
+          }
+      rego: |
+        package k8ssigneridentity
+
+        import data.lib.workload
+
+        signer_accounts := {s.serviceAccount | s := input.parameters.signers[_]}
+
+        service_account(spec) = name {
+          name := object.get(spec, "serviceAccountName", object.get(spec, "serviceAccount", "default"))
+        }
+
+        violation[{"msg": msg}] {
+          spec := workload.pod_spec(input.review.object)
+          source := spec.volumes[_].projected.sources[_]
+          source.serviceAccountToken.audience == input.parameters.vaultAudience
+          sa := service_account(spec)
+          not signer_accounts[sa]
+          msg := sprintf("%v/%v: requests a token for audience %v as service account %v; only %v may log in to Vault", [input.review.object.kind, input.review.object.metadata.name, input.parameters.vaultAudience, sa, signer_accounts])
+        }
+
+        violation[{"msg": msg}] {
+          spec := workload.pod_spec(input.review.object)
+          sa := service_account(spec)
+          signer := input.parameters.signers[_]
+          signer.serviceAccount == sa
+          label := object.get(workload.pod_labels(input.review.object), input.parameters.podLabel, "")
+          label != signer.podLabelValue
+          msg := sprintf("%v/%v: uses signer service account %v, reserved for pods labelled %v=%v (this pod: %q)", [input.review.object.kind, input.review.object.metadata.name, sa, input.parameters.podLabel, signer.podLabelValue, label])
+        }

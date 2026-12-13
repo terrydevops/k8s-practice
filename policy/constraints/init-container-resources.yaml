@@ -1,0 +1,19 @@
+# Init containers: the same as container-resources. Deny since 2026-12-13,
+# when the busybox prepare steps, geth-init, web3signer migrations and flyway
+# got requests and a memory limit (rolled out on the devnet first).
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: K8sContainerResources
+metadata:
+  name: init-container-resources
+spec:
+  enforcementAction: deny
+  match:
+    namespaces: ["ethereum-*"]
+    kinds:
+      - { apiGroups: [""], kinds: ["Pod"] }
+      - { apiGroups: ["apps"], kinds: ["Deployment", "StatefulSet", "DaemonSet", "ReplicaSet"] }
+      - { apiGroups: ["batch"], kinds: ["Job", "CronJob"] }
+  parameters:
+    containerTypes: ["initContainers"]
+    requests: ["cpu", "memory"]
+    limits: ["memory"]

@@ -1,0 +1,18 @@
+# no seccomp profile anywhere, and an init container that sets Unconfined
+apiVersion: batch/v1
+kind: CronJob
+metadata: { name: no-seccomp, namespace: ethereum-local-app }
+spec:
+  schedule: "0 * * * *"
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: Never
+          securityContext: { runAsNonRoot: true }
+          initContainers:
+            - name: init
+              image: busybox:1.37.0
+              securityContext: { seccompProfile: { type: Unconfined } }
+          containers:
+            - { name: app, image: busybox:1.37.0 }

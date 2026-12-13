@@ -1,0 +1,23 @@
+apiVersion: test.gatekeeper.sh/v1alpha1
+kind: Suite
+metadata: { name: image-digest }
+tests:
+  - name: image-digest
+    template: ../../templates/image-digest.yaml
+    constraint: ../../constraints/image-digest.yaml
+    cases:
+      - name: allowed
+        object: allowed.yaml
+        assertions: [{ violations: no }]
+      - name: tag
+        object: disallowed-tag.yaml
+        assertions: [{ violations: 1, message: "is not pinned by digest" }]
+      - name: upstream
+        object: disallowed-upstream.yaml
+        assertions:
+          - { violations: 3 }
+          - { violations: 2, message: "is not from" }
+          - { violations: 1, message: "teku image consensys/teku:26.9.1 is not pinned by digest" }
+      - name: lookalike-prefix
+        object: disallowed-lookalike.yaml
+        assertions: [{ violations: 1, message: "is not from" }]

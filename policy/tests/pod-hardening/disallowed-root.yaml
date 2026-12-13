@@ -1,0 +1,12 @@
+# the pod says non-root, one container overrides it
+apiVersion: v1
+kind: Pod
+metadata: { name: root, namespace: ethereum-local-app }
+spec:
+  securityContext:
+    runAsNonRoot: true
+    seccompProfile: { type: RuntimeDefault }
+  containers:
+    - name: app
+      image: busybox:1.37.0
+      securityContext: { runAsNonRoot: false }

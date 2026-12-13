@@ -1,0 +1,12 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: good, namespace: ethereum-local-app }
+spec:
+  selector: { matchLabels: { app.kubernetes.io/name: good } }
+  template:
+    metadata: { labels: { app.kubernetes.io/name: good } }
+    spec:
+      initContainers:
+        - { name: init, image: "ghcr.io/terrydevops/busybox:1.37.0@sha256:0000000000000000000000000000000000000000000000000000000000000000" }
+      containers:
+        - { name: app, image: "ghcr.io/terrydevops/duty-exporter@sha256:0000000000000000000000000000000000000000000000000000000000000000" }

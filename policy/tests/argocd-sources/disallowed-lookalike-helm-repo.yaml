@@ -1,0 +1,15 @@
+# a lookalike of the grafana repo: one letter off
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: loki
+  namespace: argocd
+spec:
+  project: platform
+  source:
+    repoURL: https://grafana.github.io/helm-chart
+    chart: loki
+    targetRevision: "7.5.0"
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring

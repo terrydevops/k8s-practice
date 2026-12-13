@@ -1,0 +1,15 @@
+# out of scope: the constraint matches the argocd namespace only
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: elsewhere
+  namespace: team-sandbox
+spec:
+  project: default
+  source:
+    repoURL: https://charts.example.invalid
+    chart: helper
+    targetRevision: "*"
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: team-sandbox

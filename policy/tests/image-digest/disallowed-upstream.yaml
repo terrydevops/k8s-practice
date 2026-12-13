@@ -1,0 +1,15 @@
+# today's shape: a third-party image by tag (two violations), and a
+# third-party image by digest (one: wrong registry)
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: { name: upstream, namespace: ethereum-local-app }
+spec:
+  serviceName: upstream
+  selector: { matchLabels: { app.kubernetes.io/name: upstream } }
+  template:
+    metadata: { labels: { app.kubernetes.io/name: upstream } }
+    spec:
+      initContainers:
+        - { name: prepare, image: "busybox@sha256:0000000000000000000000000000000000000000000000000000000000000000" }
+      containers:
+        - { name: teku, image: "consensys/teku:26.9.1" }

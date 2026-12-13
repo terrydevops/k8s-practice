@@ -1,0 +1,11 @@
+# Negative fixture for scripts/workflows.sh (zizmor reads it by its file name;
+# outside .github, so Dependabot never reads it). No cooldown: a release is
+# proposed the day it is published, before anyone has had time to spot a
+# poisoned one.
+# expect: zizmor: dependabot-cooldown
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: daily

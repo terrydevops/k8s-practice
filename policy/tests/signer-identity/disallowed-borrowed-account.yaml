@@ -1,0 +1,13 @@
+# another workload running as the signer's service account: Vault would hand
+# it the web3signer role, so it could read keys 48-63
+apiVersion: batch/v1
+kind: Job
+metadata: { name: debug, namespace: ethereum-local-app }
+spec:
+  template:
+    metadata: { labels: { app.kubernetes.io/name: debug } }
+    spec:
+      restartPolicy: Never
+      serviceAccountName: web3signer
+      containers:
+        - { name: shell, image: busybox:1.37.0 }
