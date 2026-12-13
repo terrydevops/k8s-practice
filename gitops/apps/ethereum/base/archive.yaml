@@ -90,8 +90,12 @@ spec:
               echo "$enr" > /peers/enr
               echo "/dns4/node-0.node/tcp/9000/p2p/$peer" > /peers/multiaddr
               cat /peers/geth.toml /peers/multiaddr
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { memory: 64Mi }
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities: { drop: ["ALL"] }
           volumeMounts:
             - { name: jwt, mountPath: /jwt }
@@ -104,8 +108,12 @@ spec:
             - sh
             - -c
             - '[ -d /data/geth/geth/chaindata ] && echo "already initialised" || exec geth --datadir=/data/geth --state.scheme=hash init /genesis/geth-genesis.json'
+          resources:
+            requests: { cpu: 50m, memory: 64Mi }
+            limits: { memory: 1Gi }
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities: { drop: ["ALL"] }
           volumeMounts:
             - { name: data, mountPath: /data }
@@ -150,6 +158,7 @@ spec:
             limits: { memory: 3Gi }
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities: { drop: ["ALL"] }
           volumeMounts:
             - { name: data, mountPath: /data }
@@ -199,6 +208,7 @@ spec:
             limits: { memory: 3Gi }
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities: { drop: ["ALL"] }
           volumeMounts:
             - { name: data, mountPath: /data }
