@@ -14,6 +14,9 @@
 #     the namespace ArgoCD deploys it to (<app>-<env>-app, see
 #     gitops/bootstrap/applicationsets.yaml). Deny violations fail; warnings
 #     are printed and do not.
+#  4. gator test on the ArgoCD objects (gitops/bootstrap, gitops/addons and the
+#     root Application rendered from modules/gitops-bootstrap): where ArgoCD
+#     may pull from (argocd-sources). Deny violations fail.
 #
 # gator is a pinned release binary, checked against the release's sha256 before
 # use, kept in .local/ (not in git). Needs kubectl (kustomize) and curl.
@@ -92,6 +95,22 @@ for o in $(find gitops/apps -path '*/overlays/*' -name kustomization.yaml | sort
   sed 's/^/  /' "$k/deny.txt"
   [ "$rc" -eq 0 ] || failed="$failed $dir"
 done
+
+echo "## 4. ArgoCD objects (gitops/bootstrap, gitops/addons, the root app)"
+# plain manifests in the argocd namespace, plus the root Application that
+# Terraform renders from modules/gitops-bootstrap, with the values envs/local/gitops passes
+a="$work/argocd.yaml"
+for f in gitops/bootstrap/*.yaml gitops/addons/*.yaml; do cat "$f"; echo "---"; done > "$a"
+repo_url=$(sed -n 's/^ *repo_url *= *"\(.*\)"/\1/p' envs/local/gitops/main.tf)
+revision=$(sed -n 's/^ *revision *= *"\(.*\)"/\1/p' envs/local/gitops/main.tf)
+if [ -z "$repo_url" ] || [ -z "$revision" ]; then
+  echo "repo_url / revision not found in envs/local/gitops/main.tf"; failed="$failed root-app"
+fi
+sed -e "s|\${repo_url}|$repo_url|" -e "s|\${revision}|$revision|" modules/gitops-bootstrap/bootstrap-app.yaml.tftpl >> "$a"
+echo "$(grep -c '^kind: \(Application\|ApplicationSet\|AppProject\)$' "$a") ArgoCD objects"
+if "$gator" test --deny-only -f policy/templates -f policy/constraints -f "$a" </dev/null > "$work/argocd.txt" 2>&1; then rc=0; else rc=$?; fi
+sed 's/^/  /' "$work/argocd.txt"
+[ "$rc" -eq 0 ] || failed="$failed argocd"
 
 if [ -n "$failed" ]; then echo "FAILED:$failed"; exit 1; fi
 echo "all policy checks passed"

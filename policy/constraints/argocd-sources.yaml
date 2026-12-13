@@ -1,0 +1,27 @@
+# Where ArgoCD may pull from. Deny: every Application, ApplicationSet and
+# AppProject in gitops/ complies today (scripts/policy.sh tests them).
+# Adding a Helm repo means adding it here and to the AppProject in
+# gitops/bootstrap/projects.yaml, in a reviewed PR (CODEOWNERS: policy/).
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: ArgoCDSources
+metadata:
+  name: argocd-sources
+spec:
+  enforcementAction: deny
+  match:
+    namespaces: ["argocd"]
+    kinds:
+      - { apiGroups: ["argoproj.io"], kinds: ["Application", "ApplicationSet", "AppProject"] }
+  parameters:
+    gitRepos:
+      # this repo, served inside the kind network (scripts/local-git.sh); main
+      # is the only branch ArgoCD follows
+      - url: git://k8s-practice-git/k8s-practice.git
+        revisions: ["main"]
+    helmRepos:
+      - https://prometheus-community.github.io/helm-charts
+      - https://grafana.github.io/helm-charts
+      - https://cloudnative-pg.github.io/charts
+      - https://charts.chaos-mesh.org
+      - https://pyrra-dev.github.io/helm-charts
+      - https://helm.releases.hashicorp.com

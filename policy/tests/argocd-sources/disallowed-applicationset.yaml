@@ -1,0 +1,29 @@
+# generator and template both read another repo; a second source pulls a
+# chart by range from it too
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: apps
+  namespace: argocd
+spec:
+  generators:
+    - git:
+        repoURL: https://github.com/someone-else/k8s-practice.git
+        revision: main
+        directories:
+          - path: gitops/apps/*/overlays/local
+  template:
+    metadata:
+      name: "{{.path.basename}}"
+    spec:
+      project: apps
+      sources:
+        - repoURL: https://github.com/someone-else/k8s-practice.git
+          targetRevision: main
+          path: "{{.path.path}}"
+        - repoURL: https://charts.example.invalid
+          chart: helper
+          targetRevision: ">=1.0.0"
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: "{{.path.basename}}-app"

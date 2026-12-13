@@ -223,6 +223,29 @@ needs, and every action pinned to a full commit SHA:
 - **trivy** `fs`: dependencies, secrets and misconfiguration, HIGH and
   CRITICAL, fails the job. Accepted findings would go in `.trivyignore.yaml`,
   one entry per file with the reason; it is empty.
+- **workflows**: `scripts/workflows.sh`. zizmor (security audit of
+  `.github/workflows` and `.github/dependabot.yml`; `.github/zizmor.yml`
+  requires a commit SHA for every action, GitHub's own included) and
+  actionlint, both in containers pinned by digest. Any finding fails; there
+  are none and nothing is ignored. Negative fixtures in `tests/workflows`
+  (outside `.github/workflows`, so they never run): `pull_request_target` with
+  a checkout of the PR head, actions by tag or branch, `${{ github.event.* }}`
+  pasted into `run:`, a Dependabot config with no cooldown. Each must fail and
+  name the expected rule.
+- **dependencies**: `scripts/deps.sh`. Our scripts (`*.mjs`) run from
+  ConfigMaps on a stock `node` image and import only `node:` built-ins; the
+  check fails on any other import (a bare name resolves through
+  `node_modules` or a registry: dependency confusion, typosquatting), on a
+  non-literal `import()`/`require()`, and on a `package.json` without a
+  lockfile. Terraform: `terraform init -backend=false -lockfile=readonly`
+  (pinned release, sha256 checked) in every env, so a provider changes only
+  through a `.terraform.lock.hcl` diff. Negative fixtures in `tests/deps`:
+  bad imports, a `package.json` with no lockfile, a provider missing from the
+  lockfile, a version that does not match it, a hash that does not match the
+  package the registry serves.
+- **Dependabot** (`.github/dependabot.yml`): GitHub Actions and Terraform,
+  weekly, with a 7-day cooldown (a release is proposed only once it is a week
+  old; security updates are not delayed). Actions stay pinned by SHA.
 
 | Rule | Action | Checks |
 |---|---|---|
@@ -232,15 +255,43 @@ needs, and every action pinned to a full commit SHA:
 | `signer-identity` | deny | only the Web3Signer service accounts may get a Vault-audience token; each is used only by its own signer pods |
 | `validator-no-secrets` | deny | the validator clients (prysm, remote VC) mount no Secret and get no Vault token |
 | `image-digest` | warn | images from `ghcr.io/terrydevops/` by digest; warn until phases 2-3 |
+| `argocd-sources` | deny | ArgoCD Applications, ApplicationSets and AppProjects (namespace `argocd`) use only this repo (at `main` or a commit SHA) and the six Helm repos in use, charts at an exact version; no `*` in `sourceRepos` |
 
-Constraints match the `ethereum-*` namespaces only. Terraform has no policy
+The workload constraints match the `ethereum-*` namespaces; `argocd-sources`
+is tested against `gitops/bootstrap`, `gitops/addons` and the root
+Application that Terraform renders. Terraform has no policy
 yet: today it only creates a kind cluster and ArgoCD, with nothing that a
 rule like "no 0.0.0.0/0 ingress" or "encrypted buckets" could check; conftest
 on `terraform show -json` comes with the EKS module.
 
-Locally: `scripts/check.sh`, `scripts/policy.sh`, and `scripts/hooks.sh` once,
+Locally: `scripts/check.sh`, `scripts/policy.sh`, `scripts/workflows.sh`,
+`scripts/deps.sh`, and `scripts/hooks.sh` once,
 which turns on `.githooks/pre-commit` (gitleaks on the staged changes).
 Tool versions: `.tool-versions`.
+
+### Recommended repository settings (not applied by this repo)
+
+The checks above only protect `main` if GitHub makes them mandatory. Set by
+hand in the repository settings:
+
+- Branch protection (or a ruleset) on `main`: pull request required, at
+  least one approving review, **review from Code Owners** required
+  (`.github/CODEOWNERS` covers CI, policy, scripts, fixtures, accepted
+  findings, lockfiles and the ArgoCD projects), stale approvals dismissed on
+  new commits, no force pushes or deletion, admins included.
+- **Required status checks**: every job in `ci.yml` (manifests, policy,
+  workflows, dependencies, gitleaks, trivy), branch up to date before merge.
+- Actions: allow only actions pinned to a full commit SHA ("Require actions
+  to be pinned to a full-length commit SHA"), and only from GitHub, verified
+  creators and an explicit list.
+- Workflow permissions: default `GITHUB_TOKEN` **read-only**; Actions may not
+  create or approve pull requests.
+- Fork pull requests: require approval before workflows run for outside
+  contributors.
+- No workflow uses `pull_request_target` or `workflow_run` with PR code (zizmor
+  fails on it); keep it that way.
+- Dependabot alerts and security updates on; secret scanning with push
+  protection on.
 
 ## Design choices
 

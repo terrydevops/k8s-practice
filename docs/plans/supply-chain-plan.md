@@ -1,6 +1,7 @@
 # Plan: supply-chain security for the devnet platform (drafted 2026-12-13)
 
-Status: **phase 1 built 2026-12-13** (see its status block below); phases 2-5 not started.
+Status: **phase 1 built 2026-12-13** (see its status block below), plus the dependency and
+CI/CD checks (section below); phases 2-5 not started.
 Reference implementation to borrow from:
 `~/Documents/code/trust-wallet/lab/wallet-k8s-practice` (ci.yml, release.yml; its admission uses
 Kyverno, this plan uses OPA / Gatekeeper).
@@ -155,6 +156,22 @@ that already limits what a bad image could send out.
   through a GitHub environment with required reviewers.
 - ArgoCD keeps pulling from git; nothing pushes into the cluster.
 
+## Dependency and CI/CD attacks (built 2026-12-13)
+
+| Threat (one line) | What the repo does | Deferred |
+|---|---|---|
+| A moved tag runs new code in CI (tj-actions, March 2025) | Every action pinned to a commit SHA; zizmor (`.github/zizmor.yml`: hash-pin for all, GitHub's own included) fails otherwise | GitHub setting "require SHA-pinned actions" (README, recommended settings) |
+| A PR runs its own code with the base repo's token ("pwn request") | No `pull_request_target`; `permissions: {}` at the top, read-only per job, `persist-credentials: false`; zizmor fails on dangerous triggers and leftover credentials | Required reviews and status checks are repository settings, listed in the README, not applied |
+| Attacker text (PR title, branch name) pasted into a `run:` script | zizmor template-injection and actionlint untrusted-input checks fail the job | - |
+| A poisoned release is adopted the day it ships | Dependabot (Actions, Terraform) with a 7-day cooldown; updates arrive as PRs through the same CI | Same cooldown for upstream images (phase 3) |
+| Someone weakens the checks in the same PR | `CODEOWNERS` on `.github/`, `scripts/`, `policy/`, fixtures, accepted findings, lockfiles, `gitops/bootstrap/` | Enforced only once code-owner review is required (setting) |
+| Dependency confusion / typosquatting in our scripts | The `.mjs` scripts import only `node:` built-ins; `scripts/deps.sh` fails on any other import, non-literal `import()`/`require()`, or a `package.json` without a lockfile | If a script ever needs a package: lockfile, `npm ci --ignore-scripts`, registry pinned in `.npmrc`; or ship it in our own image (phase 2) |
+| A Terraform provider swapped or silently upgraded | `.terraform.lock.hcl` in each env; CI runs `terraform init -lockfile=readonly` (pinned Terraform, sha256 checked), so a version or hash change fails without a lockfile diff | Lockfiles hold the `h1:` hash for one platform only; `terraform providers lock -platform=...` for linux and darwin when the EKS envs arrive |
+| ArgoCD pulls from a lookalike or unlisted repo, or a chart by range | AppProjects list their sources (no `*`); Gatekeeper `argocd-sources` (deny) allows only this repo at `main` or a commit SHA and the six Helm repos in use at exact chart versions, and keeps the AppProjects inside that list | The `default` AppProject (ArgoCD's own, `sourceRepos: *`) runs the root `bootstrap` Application and is not in git; move the root app to a restricted project when the bootstrap module next changes. A Helm repo can republish a version with new content: mirror charts to OCI and pin by digest (with phase 3) |
+
+Every check has negative fixtures (`tests/workflows`, `tests/deps`,
+`policy/tests/argocd-sources`) that CI proves fail.
+
 ## Trusting the tools, and proving the controls work
 
 ### The security tools are part of the supply chain
@@ -205,7 +222,7 @@ SHA were not affected.
 
 ## Open decisions
 
-- Cooldown length for upstream releases.
+- Cooldown length for upstream releases (Dependabot uses 7 days for Actions and Terraform).
 - Ratify vs Sigstore policy-controller for signature verification (prove Ratify keyless first).
 - Whether admission also verifies upstream signatures directly for vendors that sign, or only ours.
 - Whether to add a second (KMS / Vault-held key) signature for the Web3Signer image: two-person
