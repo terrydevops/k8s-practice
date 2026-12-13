@@ -86,22 +86,23 @@ that already limits what a bad image could send out.
       gitleaks-action v3.0.0, trivy-action v0.36.0).
 - [x] gitleaks on the PR's commits, `.gitleaks.toml` (default rules); `.githooks/pre-commit`,
       enabled with `scripts/hooks.sh` (no Makefile in this repo).
-- [x] Trivy `fs` (trivy v0.76.2), fails on HIGH/CRITICAL. Accepted: KSV-0014
-      (readOnlyRootFilesystem) on the upstream clients and their init containers, one
-      `.trivyignore.yaml` entry per file; `policy/tests` skipped (fixtures break rules on purpose).
+- [x] Trivy `fs` (trivy v0.76.2), fails on HIGH/CRITICAL. No accepted findings
+      (`.trivyignore.yaml` is empty); `policy/tests` skipped (fixtures break rules on purpose).
 - [x] `scripts/check.sh` as a CI job.
 - [x] `policy/`: five ConstraintTemplates, six Constraints, gator v3.24.0 (`scripts/policy.sh`:
       `gator verify`, negative fixtures through `gator test --deny-only`, the rendered
       `ethereum` overlay). Deny: pod-hardening, container-resources, signer-identity,
-      validator-no-secrets. Warn: image-digest (until phases 2-3), init-container-resources.
+      validator-no-secrets, init-container-resources. Warn: image-digest (until phases 2-3).
 - [x] Negative fixtures: each rule has failing fixtures; CI checks that every failing fixture of
       a deny rule makes the gate exit non-zero (and that warn rules do not).
+- [x] Done after the first pass (2026-12-13), tested on the devnet before commit:
+      readOnlyRootFilesystem on every upstream client and init container (written paths read
+      from each container's overlay upper dir; the JVMs get a `/tmp` emptyDir), the KSV-0014
+      entries removed from `.trivyignore.yaml`; requests and memory limits on every init
+      container, and `init-container-resources` switched to deny.
 - Deferred:
   - Terraform rules (conftest): the Terraform is kind-only today, nothing meaningful to check;
     with the EKS module.
-  - readOnlyRootFilesystem for the upstream clients (needs the written paths found and tested
-    in the cluster), then remove the `.trivyignore.yaml` entries.
-  - Resources on init containers, then `init-container-resources` to deny.
   - Key custody: which Vault role a key config (`kubernetesRole` in the web3signer-keys
     ConfigMaps) names is not checked; Vault refuses a role that does not match the
     service account, so a wrong one fails to load rather than leaks.
