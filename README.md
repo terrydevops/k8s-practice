@@ -221,14 +221,14 @@ needs, and every action pinned to a full commit SHA:
   tests the rendered `ethereum` overlay in its namespace (`ethereum-local-app`).
 - **gitleaks** over the PR's commits (`.gitleaks.toml`: default rules).
 - **trivy** `fs`: dependencies, secrets and misconfiguration, HIGH and
-  CRITICAL, fails the job. Accepted findings are in `.trivyignore.yaml`,
-  one entry per file with the reason.
+  CRITICAL, fails the job. Accepted findings would go in `.trivyignore.yaml`,
+  one entry per file with the reason; it is empty.
 
 | Rule | Action | Checks |
 |---|---|---|
 | `pod-hardening` | deny | runAsNonRoot, seccomp RuntimeDefault, no privileged container, no hostNetwork |
 | `container-resources` | deny | app containers: CPU and memory requests, memory limit |
-| `init-container-resources` | warn | the same for init containers (none set them yet) |
+| `init-container-resources` | deny | the same for init containers |
 | `signer-identity` | deny | only the Web3Signer service accounts may get a Vault-audience token; each is used only by its own signer pods |
 | `validator-no-secrets` | deny | the validator clients (prysm, remote VC) mount no Secret and get no Vault token |
 | `image-digest` | warn | images from `ghcr.io/terrydevops/` by digest; warn until phases 2-3 |
@@ -260,6 +260,10 @@ Tool versions: `.tool-versions`.
   container unpacks it.
 - **Restricted Pod Security** on the workload namespace: non-root, no privilege
   escalation, all capabilities dropped, RuntimeDefault seccomp.
+- **Read-only root filesystems** on every container. What each one writes
+  outside its volumes was read from its overlay upper dir on the running
+  devnet: only the JVMs (besu, teku, web3signer) write, to `/tmp`, which is
+  an emptyDir per container.
 - **terminationGracePeriodSeconds: 120** on the clients, so they flush their
   databases on shutdown.
 
