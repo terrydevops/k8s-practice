@@ -7,18 +7,14 @@
 #
 # Base pinned by tag and index digest (multi-arch); the same node version the
 # manifests run today. Dependabot (docker, 7-day cooldown) bumps both.
-FROM node:26.8.1-alpine@sha256:2d984a15c9b54fd0aeb608b8e0d0d83529eb34d2966db27a1fb4f1edc3d298a3
+FROM node:26.14.0-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb
 
-# The node 26.8.1-alpine image was built 2026-08-27; its Alpine packages have
-# fixed HIGH CVEs (busybox, openssl, musl, zlib in 2026-12): upgraded at
-# build time from Alpine's signed repository (apk checks the signatures with
-# the keys in the base image); the SBOM records what was installed. Moving
-# node to a current patch release would make this a no-op.
+# No apk upgrade at build time: the build stays reproducible from the pinned
+# digest. Fixed CVEs in the base are taken by moving to a newer node release.
 # Our scripts import only node: built-ins (scripts/deps.sh), so the package
 # managers the base image ships are not needed: removed, less to scan and
 # nothing that can fetch code at run time.
-RUN apk upgrade --no-cache \
- && rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx \
+RUN rm -rf /usr/local/lib/node_modules /usr/local/bin/npm /usr/local/bin/npx \
       /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg /opt/yarn-*
 
 # Owned by root and read-only: the process (uid 1000) cannot change its own

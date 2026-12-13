@@ -300,8 +300,9 @@ Tool versions: `.tool-versions`.
 ## Our own images (`images/`, `.github/workflows/release.yml`)
 
 Phase 2 of the plan. The duty exporter, RPC prober and RPC health sidecar
-get their own images: `FROM node:26.8.1-alpine@sha256:...` (the version the
-manifests run), Alpine packages upgraded at build, npm/yarn/corepack removed,
+get their own images: `FROM node:26.14.0-alpine@sha256:...` (the version the
+manifests run; no `apk upgrade` at build, fixed CVEs in the base are taken by
+moving to a newer node release, so builds stay reproducible), npm/yarn/corepack removed,
 the script copied in read-only and owned by root, `USER 1000:1000`, nothing
 written at run time. The scripts stay where they are (one copy) and are the
 build context.
