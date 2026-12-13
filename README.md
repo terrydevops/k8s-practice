@@ -50,21 +50,39 @@ gitops/
 chain/                 consensus config and EL genesis template (from eth-practice)
 scripts/
   gen-genesis.sh       new chain genesis into overlays/local/genesis
-  local-git.sh         serves this repo to ArgoCD inside the kind network
+  local-git.sh         serves origin/main (GitHub-signed only) to ArgoCD inside the kind network
+  verify-image.sh      checks one of our images: signature and SBOM from release.yml on a v* tag
+images/                Dockerfiles of our own images (the scripts, built by .github/workflows/release.yml)
+keys/                  GitHub's web-flow public key: what signs main (local-git.sh, ArgoCD)
 ```
 
 ## Run
 
 ```bash
 (cd envs/local/cluster && terraform init && terraform apply)
-scripts/local-git.sh                      # needs a commit on main
+scripts/local-git.sh                      # publishes origin/main if GitHub signed it
 (cd envs/local/gitops  && terraform init && terraform apply)
 export KUBECONFIG=~/.kube/k8s-practice.yaml
 kubectl -n argocd get applications
 kubectl -n ethereum-local-app get pods
 ```
 
-After a change: commit, then `scripts/local-git.sh sync`. ArgoCD polls every 30s.
+After a change: a pull request, CI, a squash merge on GitHub, then
+`scripts/local-git.sh sync`. ArgoCD polls every 30s.
+
+## Deploy path: only what GitHub merged
+
+ArgoCD reads a git daemon on the kind network. `scripts/local-git.sh` fills it
+with `origin/main` after `git fetch`, and only if `git verify-commit` finds
+GitHub's web-flow signature (squash merges are signed by it; fingerprint
+pinned in the script, key in `keys/`, own keyring under `.local/`). A local
+commit or an unsigned or otherwise-signed `origin/main` is refused; moving the
+served commit backwards needs `--allow-rollback` and is logged
+(`.local/git/publish.log`). ArgoCD checks the same signature before it syncs
+(AppProject `sourceIntegrity`, mode `head`): `platform`, `apps` and
+`bootstrap`, the root app's own project (from Terraform; ArgoCD's catch-all
+`default` project is emptied from git). The `argocd-sources` policy fails a
+project that stops verifying. Drill: `docs/drills/2026-12-13-deploy-path.md`.
 
 UIs: `scripts/ui.sh` port-forwards ArgoCD (8080), Grafana (3002), Prometheus
 (9092) and Alertmanager (9094), and prints the commands that read the logins.
@@ -253,8 +271,8 @@ needs, and every action pinned to a full commit SHA:
   bad imports, a `package.json` with no lockfile, tag-only images, a provider
   missing from the lockfile, a version that does not match it, a hash that
   does not match the package the registry serves.
-- **Dependabot** (`.github/dependabot.yml`): GitHub Actions and Terraform,
-  weekly, with a 7-day cooldown (a release is proposed only once it is a week
+- **Dependabot** (`.github/dependabot.yml`): GitHub Actions, Terraform and
+  the base images in `images/`, weekly, with a 7-day cooldown (a release is proposed only once it is a week
   old; security updates are not delayed). Actions stay pinned by SHA.
 
 | Rule | Action | Checks |
@@ -265,11 +283,11 @@ needs, and every action pinned to a full commit SHA:
 | `signer-identity` | deny | only the Web3Signer service accounts may get a Vault-audience token; each is used only by its own signer pods |
 | `validator-no-secrets` | deny | the validator clients (prysm, remote VC) mount no Secret and get no Vault token |
 | `image-digest` | warn | images from `ghcr.io/terrydevops/` by digest; warn until phases 2-3 |
-| `argocd-sources` | deny | ArgoCD Applications, ApplicationSets and AppProjects (namespace `argocd`) use only this repo (at `main` or a commit SHA) and the six Helm repos in use, charts at an exact version; no `*` in `sourceRepos` |
+| `argocd-sources` | deny | ArgoCD Applications, ApplicationSets and AppProjects (namespace `argocd`) use only this repo (at `main` or a commit SHA) and the six Helm repos in use, charts at an exact version; no `*` in `sourceRepos`; every project that uses this repo verifies its commits with GitHub's web-flow key only |
 
 The workload constraints match the `ethereum-*` namespaces; `argocd-sources`
 is tested against `gitops/bootstrap`, `gitops/addons` and the root
-Application that Terraform renders. Terraform has no policy
+Application and its project that Terraform renders. Terraform has no policy
 yet: today it only creates a kind cluster and ArgoCD, with nothing that a
 rule like "no 0.0.0.0/0 ingress" or "encrypted buckets" could check; conftest
 on `terraform show -json` comes with the EKS module.
@@ -278,6 +296,30 @@ Locally: `scripts/check.sh`, `scripts/policy.sh`, `scripts/workflows.sh`,
 `scripts/deps.sh`, and `scripts/hooks.sh` once,
 which turns on `.githooks/pre-commit` (gitleaks on the staged changes).
 Tool versions: `.tool-versions`.
+
+## Our own images (`images/`, `.github/workflows/release.yml`)
+
+Phase 2 of the plan. The duty exporter, RPC prober and RPC health sidecar
+get their own images: `FROM node:26.8.1-alpine@sha256:...` (the version the
+manifests run), Alpine packages upgraded at build, npm/yarn/corepack removed,
+the script copied in read-only and owned by root, `USER 1000:1000`, nothing
+written at run time. The scripts stay where they are (one copy) and are the
+build context.
+
+A `vX.Y.Z` tag on a commit of `main` (tags `v*`: admins only) runs
+`release.yml` in the `release` environment: buildx (amd64 + arm64, SBOM,
+provenance `mode=max`), push to `ghcr.io/terrydevops/<name>`, Trivy by digest
+(HIGH/CRITICAL fails before anything is signed), `cosign sign` keyless by
+digest, `cosign attest` of a CycloneDX SBOM, digests in the job summary.
+BuildKit, Trivy and cosign run as images pinned by digest. `workflow_dispatch`
+is a dry run (build and scan, no push, no signature, read-only token).
+
+`scripts/verify-image.sh <image>@sha256:<digest>` accepts only a signature
+and a CycloneDX attestation from this repo's `release.yml` on a `v*` tag
+(issuer GitHub Actions); an image by tag or signed by anyone else fails.
+
+The manifests still run the scripts from ConfigMaps on `node`: they switch to
+the GHCR digests after the first release (see the plan, phase 2 status).
 
 ### Recommended repository settings (not applied by this repo)
 
@@ -302,6 +344,14 @@ hand in the repository settings:
   fails on it); keep it that way.
 - Dependabot alerts and security updates on; secret scanning with push
   protection on.
+- Environment `release` (used by `release.yml`): a required reviewer
+  (with one maintainer, "prevent self-review" must stay off, or the tag
+  pusher cannot approve their own release), deployment limited to
+  tags matching `v*.*.*` (no branches), no environment secrets (signing is
+  keyless). Tags `v*` creatable by admins only (ruleset).
+- After the first release: GHCR packages `duty-exporter`, `rpc-prober`,
+  `rpc-health-sidecar` public (or the cluster given pull credentials), and
+  linked to this repository.
 
 ## Design choices
 
