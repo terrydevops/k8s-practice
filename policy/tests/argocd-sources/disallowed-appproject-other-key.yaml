@@ -1,0 +1,20 @@
+# verified, but also trusting a key that is not GitHub's
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: apps
+  namespace: argocd
+spec:
+  sourceRepos:
+    - git://k8s-practice-git/k8s-practice.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: "*-app"
+  sourceIntegrity:
+    git:
+      policies:
+        - repos:
+            - url: git://k8s-practice-git/k8s-practice.git
+          gpg:
+            mode: head
+            keys: ["B5690EEEBB952194", "0123456789ABCDEF"]

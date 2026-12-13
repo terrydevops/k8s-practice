@@ -10,3 +10,11 @@ spec:
   destinations:
     - server: https://kubernetes.default.svc
       namespace: "*"
+  sourceIntegrity:
+    git:
+      policies:
+        - repos:
+            - url: git://k8s-practice-git/k8s-practice.git
+          gpg:
+            mode: head
+            keys: ["B5690EEEBB952194"]

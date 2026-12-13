@@ -9,7 +9,8 @@
 #     import()/require() of a non-literal and createRequire fail too: they
 #     cannot be checked. A package.json must sit next to a lockfile.
 #  2. Tool images: every container image a script or hook runs or builds
-#     FROM is pinned as name:tag@sha256:<digest> (the tag is for readers; the
+#     FROM, and the base of each of our images (images/*/Dockerfile), is
+#     pinned as name:tag@sha256:<digest> (the tag is for readers; the
 #     digest is what is pulled). An image assignment (NAME=repo:tag) or FROM
 #     with a tag and no digest fails. A locally built image is exempt with a
 #     "# local build" comment on its line. Dependabot does not read shell
@@ -137,8 +138,8 @@ tf_check() {
 echo "## 1. JavaScript imports only node: built-ins"
 js_check . tests/deps || failed="$failed js"
 
-echo "## 2. tool images pinned by digest"
-images_check scripts/*.sh .githooks/* || failed="$failed images"
+echo "## 2. tool and base images pinned by digest"
+images_check scripts/*.sh .githooks/* images/*/Dockerfile || failed="$failed images"
 
 echo "## 3. Terraform providers match the lockfile"
 tf=$(terraform_bin)

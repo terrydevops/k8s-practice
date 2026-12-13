@@ -17,6 +17,17 @@ spec:
   destinations:
     - server: https://kubernetes.default.svc
       namespace: "*"
+  # Sync only commits of this repo signed by GitHub's web-flow key (the key is
+  # in argocd-gpg-keys-cm, from envs/local/gitops). Helm repos are not
+  # covered: ArgoCD verifies git sources only.
+  sourceIntegrity:
+    git:
+      policies:
+        - repos:
+            - url: git://k8s-practice-git/k8s-practice.git
+          gpg:
+            mode: head
+            keys: ["B5690EEEBB952194"]
   clusterResourceWhitelist:
     - group: "*"
       kind: "*"
@@ -36,9 +47,38 @@ spec:
   destinations:
     - server: https://kubernetes.default.svc
       namespace: "*-app"   # workloads land in <app>-<env>-app namespaces only
+  # Sync only commits of this repo signed by GitHub's web-flow key (the key is
+  # in argocd-gpg-keys-cm, from envs/local/gitops). Helm repos are not
+  # covered: ArgoCD verifies git sources only.
+  sourceIntegrity:
+    git:
+      policies:
+        - repos:
+            - url: git://k8s-practice-git/k8s-practice.git
+          gpg:
+            mode: head
+            keys: ["B5690EEEBB952194"]
   clusterResourceWhitelist:
     - group: ""
       kind: Namespace
   namespaceResourceWhitelist:
     - group: "*"
       kind: "*"
+---
+# ArgoCD's built-in project allows any repo, destination and kind, and ArgoCD
+# recreates it if it is deleted, so it is emptied rather than removed. No
+# Application uses it (the root app has its own project, from Terraform).
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: default
+  namespace: argocd
+  annotations:
+    # never pruned or deleted by a sync: ArgoCD would recreate it wide open
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  description: Locked down; use platform, apps or bootstrap
+  sourceRepos: []
+  destinations: []
+  clusterResourceWhitelist: []
+  namespaceResourceWhitelist: []

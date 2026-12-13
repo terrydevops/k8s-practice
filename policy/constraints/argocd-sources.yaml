@@ -18,6 +18,9 @@ spec:
       # is the only branch ArgoCD follows
       - url: git://k8s-practice-git/k8s-practice.git
         revisions: ["main"]
+        # GitHub's web-flow key (keys/github-web-flow.asc): main holds only
+        # commits GitHub signed when it merged a pull request
+        signingKeys: ["B5690EEEBB952194"]
     helmRepos:
       - https://prometheus-community.github.io/helm-charts
       - https://grafana.github.io/helm-charts

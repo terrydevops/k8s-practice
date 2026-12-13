@@ -17,3 +17,10 @@
 # what may be pulled: provider hashes and ArgoCD's source allowlist
 **/.terraform.lock.hcl       @terrydevops
 /gitops/bootstrap/           @terrydevops
+# what the deploy path trusts: the pinned signing key, the root project and
+# ArgoCD's settings, the publish script (under /scripts/ above)
+/keys/                       @terrydevops
+/modules/gitops-bootstrap/   @terrydevops
+/envs/*/gitops/              @terrydevops
+# what our images are built from
+/images/                     @terrydevops

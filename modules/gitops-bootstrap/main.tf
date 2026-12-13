@@ -3,7 +3,8 @@
 #   1. install ArgoCD (helm)
 #   2. write the cluster metadata from the cluster layer onto the ArgoCD
 #      cluster Secret as annotations (the "bridge")
-#   3. create the root app-of-apps pointing at gitops/bootstrap
+#   3. create the root app-of-apps pointing at gitops/bootstrap, in its own
+#      restricted AppProject (not ArgoCD's catch-all `default`)
 # After this, ArgoCD manages everything in the cluster from git. Terraform
 # never installs another chart.
 #
@@ -22,7 +23,16 @@ module "gitops_bridge_bootstrap" {
 
   argocd = {
     chart_version = var.argocd_chart_version
-    values        = var.argocd_values
+    # the caller's values, then: the trusted commit-signing keys, and the
+    # root app's restricted project (it must exist before the root app)
+    values = concat(var.argocd_values, [yamlencode({
+      configs = { gpg = { keys = var.signing_keys } }
+      extraObjects = [yamldecode(templatefile("${path.module}/bootstrap-project.yaml.tftpl", {
+        repo_url = var.repo_url
+        gpg_mode = var.require_signed_commits ? "head" : "none"
+        key_ids  = jsonencode(keys(var.signing_keys))
+      }))]
+    })])
   }
 
   apps = {

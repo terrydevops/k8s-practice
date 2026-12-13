@@ -1,7 +1,8 @@
 # Plan: supply-chain security for the devnet platform (drafted 2026-12-13)
 
 Status: **phase 1 built 2026-12-13** (see its status block below), plus the dependency and
-CI/CD checks (section below); phases 2-5 not started.
+CI/CD checks (section below); **deploy path closed** (section below; ArgoCD's half goes live
+once `main` is GitHub-signed); **phase 2 built, not yet released**; phases 3-5 not started.
 Reference implementation to borrow from:
 `~/Documents/code/trust-wallet/lab/wallet-k8s-practice` (ci.yml, release.yml; its admission uses
 Kyverno, this plan uses OPA / Gatekeeper).
@@ -123,6 +124,48 @@ that already limits what a bad image could send out.
   GHCR, Trivy image scan by digest, `cosign sign` keyless (`id-token: write`).
 - Manifests switch to `ghcr.io/terrydevops/...@sha256:...`; ConfigMaps for these scripts removed.
 
+**Phase 2 status (2026-12-13): built and tested locally; first release not cut.**
+
+- [x] `images/duty-exporter`, `images/rpc-prober`, `images/rpc-health-sidecar`:
+      `FROM node:26.8.1-alpine@sha256:2d984a15...d298a3` (index digest; the version the
+      manifests run), `apk upgrade` at build (the base was built 2026-08-27 and had 12 fixed HIGH
+      CVEs in busybox, openssl, musl, zlib), npm/yarn/corepack removed, script `0444` owned by
+      root, `USER 1000:1000`. Ran with `--read-only --cap-drop ALL`: metrics answer, `/app` and
+      `/tmp` not writable. The build context is the script's current directory (one copy).
+- [x] `release.yml`: tag `v*.*.*` (must be on `main`), job in environment `release`;
+      `permissions: {}`, the release job `contents: read`, `packages: write`, `id-token: write`
+      (no `attestations: write`: GitHub artifact attestations are not used, the image index that
+      cosign signs already contains BuildKit's SBOM and provenance). Actions by SHA: checkout
+      v7.0.1, setup-buildx v4.4.1, login v4.8.0, build-push v7.4.0. BuildKit v0.35.1, Trivy
+      0.76.2 and cosign v3.1.6 as images pinned by digest. Order: push, Trivy by digest (fails
+      before signing), CycloneDX SBOM (Trivy), `cosign sign`, `cosign attest --type cyclonedx`,
+      digests in the job summary. `workflow_dispatch`: dry run, `contents: read` only, build to a
+      local OCI layout and Trivy, nothing pushed or signed. zizmor (online) and actionlint clean.
+- [x] Local run of the same steps (pinned BuildKit, amd64 + arm64, `sbom`, `provenance=mode=max`):
+      SPDX SBOM and SLSA provenance attestation manifests in the index, Trivy 0 HIGH/CRITICAL on
+      both platforms, CycloneDX 1.7 SBOM with 19 components.
+- [x] `scripts/verify-image.sh`: `cosign verify` and `cosign verify-attestation --type cyclonedx`,
+      identity `^https://github\.com/terrydevops/k8s-practice/\.github/workflows/release\.yml@refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$`,
+      issuer `https://token.actions.githubusercontent.com`, plus workflow repository and trigger
+      `push`; digest references only. Shown to reject Trivy's own image, which verifies under
+      its own identity (`aquasecurity/trivy/.github/workflows/reusable-release.yaml@refs/tags/v0.76.2`).
+- [x] `scripts/deps.sh` checks the `FROM` pins; Dependabot (docker, 7-day cooldown) bumps them.
+- Not done yet, in order:
+  1. Create the `release` environment (README, recommended settings), then the first tag
+     (admin). Check the run's summary, then `scripts/verify-image.sh` on each digest.
+  2. Make the three GHCR packages public (or give the cluster pull credentials).
+  3. Switch the manifests: `image: ghcr.io/terrydevops/<name>@sha256:<digest>`, drop `command`
+     (the image's entrypoint) and the script mounts, remove the scripts from the `rpc-gateway`
+     and `duty-exporter` configMapGenerators (keep `haproxy.cfg`); move the scripts into
+     `images/<name>/` and the build context with them. Not prepared as a commit now: there is no
+     digest to point at, and any image change rolls the pods. The exporters do not touch keys,
+     so no validator needs to stop for it.
+  4. `image-digest` to deny for these three once the overlay has no `node:` image left.
+- Deferred: the SBOM lists Alpine packages, not the Node.js binary itself (Trivy does not
+  identify it); node moves to a current release only through a Dependabot PR after the cooldown.
+  cosign v3 writes the new Sigstore bundle format: phase 4 must check that the admission
+  verifier (Ratify or policy-controller) reads it.
+
 ### 3. Third-party intake (half a day)
 
 - `images.lock.yaml`: one entry per upstream image (source ref, resolved digest, layer-1 method).
@@ -170,10 +213,55 @@ that already limits what a bad image could send out.
 | Someone weakens the checks in the same PR | `CODEOWNERS` on `.github/`, `scripts/`, `policy/`, fixtures, accepted findings, lockfiles, `gitops/bootstrap/` | Enforced only once code-owner review is required (setting) |
 | Dependency confusion / typosquatting in our scripts | The `.mjs` scripts import only `node:` built-ins; `scripts/deps.sh` fails on any other import, non-literal `import()`/`require()`, or a `package.json` without a lockfile | If a script ever needs a package: lockfile, `npm ci --ignore-scripts`, registry pinned in `.npmrc`; or ship it in our own image (phase 2) |
 | A Terraform provider swapped or silently upgraded | `.terraform.lock.hcl` in each env; CI runs `terraform init -lockfile=readonly` (pinned Terraform, sha256 checked), so a version or hash change fails without a lockfile diff | Lockfiles hold the `h1:` hash for one platform only; `terraform providers lock -platform=...` for linux and darwin when the EKS envs arrive |
-| ArgoCD pulls from a lookalike or unlisted repo, or a chart by range | AppProjects list their sources (no `*`); Gatekeeper `argocd-sources` (deny) allows only this repo at `main` or a commit SHA and the six Helm repos in use at exact chart versions, and keeps the AppProjects inside that list | The `default` AppProject (ArgoCD's own, `sourceRepos: *`) runs the root `bootstrap` Application and is not in git; move the root app to a restricted project when the bootstrap module next changes. A Helm repo can republish a version with new content: mirror charts to OCI and pin by digest (with phase 3) |
+| ArgoCD pulls from a lookalike or unlisted repo, or a chart by range | AppProjects list their sources (no `*`); Gatekeeper `argocd-sources` (deny) allows only this repo at `main` or a commit SHA and the six Helm repos in use at exact chart versions, and keeps the AppProjects inside that list. The root `bootstrap` Application runs in its own project (this repo, namespace `argocd`, AppProjects and ApplicationSets only); `default` is emptied from git | A Helm repo can republish a version with new content: mirror charts to OCI and pin by digest (with phase 3) |
+| A change reaches the cluster without a PR (local commit pushed to the mirror) | See "Deploy path" below: only GitHub-signed `origin/main` is published, and ArgoCD verifies the signature | - |
 
 Every check has negative fixtures (`tests/workflows`, `tests/deps`,
 `policy/tests/argocd-sources`) that CI proves fail.
+
+## Deploy path: only what GitHub merged (built 2026-12-13)
+
+Found: `scripts/local-git.sh` force-pushed the **local** `main` into the git daemon ArgoCD reads,
+so a local commit reached the cluster with no PR, CI or branch rule.
+
+- [x] `local-git.sh` publishes `origin/main` after `git fetch`, only if `git verify-commit`
+      (own keyring `.local/gnupg-web-flow`, only the pinned key) reports a good signature whose
+      primary key is GitHub's web-flow key `968479A1AFF927E37D1A566BB5690EEEBB952194`
+      (`keys/github-web-flow.asc`, from https://github.com/web-flow.gpg; the expired 2017 key is
+      left out). A served commit is replaced only by a descendant, unless `--allow-rollback`
+      (logged). Every publish and refusal goes to `.local/git/publish.log`. All worktrees publish
+      to the main checkout's mirror.
+- [x] ArgoCD: the key in `argocd-gpg-keys-cm` (Terraform, argo-cd values); `sourceIntegrity`
+      (mode `head`, that key, this repo's URL) on `platform` and `apps` (git) and on `bootstrap`
+      (Terraform). `signatureKeys` is deprecated in ArgoCD 3.6 and not used. Helm repos are not
+      covered (ArgoCD verifies git only).
+- [x] Root app moved off `default` into `bootstrap` (live since 2026-12-13, all 12 Applications
+      Synced); `default` emptied (applied live with the same content as git; never pruned).
+- [x] `argocd-sources` fails any AppProject that uses this repo without that verification.
+- [x] Drill `docs/drills/2026-12-13-deploy-path.md`: local, unsigned and otherwise-signed commits
+      not published; rollback refused without the flag; ArgoCD refuses an unsigned and an
+      otherwise-signed commit from a throwaway repo, accepts the GitHub-signed one.
+- Live state until `main` is GitHub-signed: key loaded, `bootstrap` project with `mode: none`
+  (applied with `-var require_signed_commits=false`), `platform` and `apps` without
+  `sourceIntegrity` (they come from git). The mirror still serves `afdc7a7` and the script refuses
+  it, so nothing new is published until PR #1 is merged.
+- Steps to finish, after PR #1 is squash-merged (origin/main then signed by GitHub):
+  1. Check what the first publish rolls: `afdc7a7` -> main changes the validator, remote-vc,
+     web3signer and beacon manifests (phase 1). Follow the slashing rule: validator and remote-vc
+     to 0 first (pause auto-sync on `ethereum-local` while they are scaled down, or selfHeal
+     puts them back), then publish, then let ArgoCD bring them back.
+  2. Publish with the new script, from the phase-2 worktree until it is merged:
+     `scripts/local-git.sh sync` (the copy in the main checkout is still the old one).
+  3. `terraform apply` in `envs/local/gitops` with the default `require_signed_commits=true`
+     (state in the main checkout): the `bootstrap` project goes to `mode: head`.
+  4. After this PR merges and is published, ArgoCD applies `platform`/`apps` with
+     `sourceIntegrity` and the `default` lockdown itself. Check: every Application Synced, no
+     `ComparisonError`, and `kubectl -n argocd get appproject -o yaml | grep -A6 sourceIntegrity`.
+- Not covered: the `apps` ApplicationSet's git generator lists directories from the mirror
+  without a signature check (ArgoCD documents none); the Applications it makes are verified, so
+  the most an unsigned commit could do is add an Application that cannot sync. Mode `head` checks
+  the synced commit only, which is what GitHub signs for a squash merge; `strict` would fail on
+  the unsigned history before the first signed merge.
 
 ## Trusting the tools, and proving the controls work
 
