@@ -1,0 +1,11 @@
+# gitleaks: the default rules, nothing allowed on top. Used by CI
+# (.github/workflows/ci.yml, job gitleaks) and the pre-commit hook.
+#
+# Things that look like secrets here but are not, and that the default rules
+# do not flag today (checked 2026-12-13, 77 commits): validator public keys
+# (0x + 96 hex) and the devnet fee-recipient address. If a rule starts
+# flagging them, add a narrow [[allowlists]] entry with a reason, as in
+# wallet-k8s-practice. Terraform state (*.tfstate) holds real secrets and is
+# git-ignored; never commit it.
+[extend]
+useDefault = true
