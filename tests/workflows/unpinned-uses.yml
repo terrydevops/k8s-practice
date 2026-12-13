@@ -1,0 +1,19 @@
+# Negative fixture for scripts/workflows.sh (never runs). Actions referenced by
+# a tag or branch: whoever controls the action's repo can move the tag to new
+# code, as happened to tj-actions/changed-files (March 2025).
+# expect: zizmor: unpinned-uses
+# The next line proves .github/zizmor.yml is loaded (hash-pin for every action):
+# expect: zizmor: required by blanket policy
+name: bad-unpinned
+on: pull_request
+permissions: {}
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: tj-actions/changed-files@main

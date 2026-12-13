@@ -1,0 +1,18 @@
+# Negative fixture for scripts/workflows.sh. Kept outside .github/workflows on
+# purpose: it never runs. "Pwn request": pull_request_target runs with the
+# base repo's token and secrets, and this job checks out and runs the PR's own
+# code with them.
+# expect: zizmor: dangerous-triggers
+# expect: zizmor: artipacked
+name: bad-pr-target
+on: pull_request_target
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - run: make test

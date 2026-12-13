@@ -43,6 +43,38 @@ jobs:
       - name: scripts/policy.sh
         run: scripts/policy.sh </dev/null
 
+  workflows:
+    name: workflows (zizmor, actionlint, negative fixtures)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # zizmor and actionlint in containers pinned by digest
+      - name: scripts/workflows.sh
+        run: scripts/workflows.sh
+        env:
+          # read-only (contents: read): zizmor's online audits, such as
+          # impostor commits and known-vulnerable actions, query the API
+          GH_TOKEN: ${{ github.token }}
+
+  dependencies:
+    name: dependencies (node built-ins only, Terraform lockfiles, negative fixtures)
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # downloads the pinned Terraform release and checks its sha256 first
+      - name: scripts/deps.sh
+        run: scripts/deps.sh
+
   gitleaks:
     name: gitleaks (the PR's commits)
     runs-on: ubuntu-24.04
