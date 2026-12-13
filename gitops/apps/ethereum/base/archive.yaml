@@ -162,9 +162,15 @@ spec:
           command:
             - sh
             - -c
+            # --ignore-ws-check: as teku's --ignore-weak-subjectivity-period-enabled
+            # (node.yaml). 64 validators make the weak-subjectivity period
+            # short; after the devnet was stopped for two weeks lighthouse
+            # refused to start ("head state is outside the weak subjectivity
+            # period", 2026-12-13) while teku carried on. Devnet only.
             - |
               exec lighthouse bn \
                 --testnet-dir=/testnet \
+                --ignore-ws-check \
                 --datadir=/data/lighthouse \
                 --boot-nodes="$(cat /peers/enr),$(cat /peers/multiaddr)" \
                 --execution-endpoint=http://localhost:8551 \
