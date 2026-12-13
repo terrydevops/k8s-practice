@@ -7,7 +7,7 @@
 #
 # Base pinned by tag and index digest (multi-arch); the same node version the
 # manifests run today. Dependabot (docker, 7-day cooldown) bumps both.
-FROM node:26.8.1-alpine@sha256:2d984a15c9b54fd0aeb608b8e0d0d83529eb34d2966db27a1fb4f1edc3d298a3
+FROM node:26.14.0-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb
 
 # The node 26.8.1-alpine image was built 2026-08-27; its Alpine packages have
 # fixed HIGH CVEs (busybox, openssl, musl, zlib in 2026-12): upgraded at
