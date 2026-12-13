@@ -1,0 +1,12 @@
+# no sourceIntegrity: ArgoCD would sync any commit the mirror serves
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: apps
+  namespace: argocd
+spec:
+  sourceRepos:
+    - git://k8s-practice-git/k8s-practice.git
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: "*-app"

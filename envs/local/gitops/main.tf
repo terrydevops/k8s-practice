@@ -24,6 +24,13 @@ locals {
   c = data.terraform_remote_state.cluster.outputs
 }
 
+# Off only while the served main is not yet signed (before the first merge
+# through GitHub): terraform apply -var require_signed_commits=false
+variable "require_signed_commits" {
+  type    = bool
+  default = true
+}
+
 provider "helm" {
   kubernetes {
     host                   = local.c.endpoint
@@ -48,6 +55,16 @@ module "gitops" {
   # git daemon container on the kind network (scripts/local-git.sh)
   repo_url = "git://k8s-practice-git/k8s-practice.git"
   revision = "main"
+
+  # main is published only when GitHub signed it (scripts/local-git.sh);
+  # ArgoCD checks the same signature before it syncs (AppProject
+  # sourceIntegrity: the root project here, platform and apps in
+  # gitops/bootstrap/projects.yaml). Key: GitHub's web-flow key,
+  # fingerprint 968479A1AFF927E37D1A566BB5690EEEBB952194.
+  signing_keys = {
+    B5690EEEBB952194 = file("${path.module}/../../../keys/github-web-flow.asc")
+  }
+  require_signed_commits = var.require_signed_commits
 
   argocd_chart_version = "10.15.0"
   argocd_values = [yamlencode({

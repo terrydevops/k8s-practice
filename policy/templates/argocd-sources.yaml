@@ -9,7 +9,10 @@
 #     listed for it, or at a full commit SHA;
 #   - targetRevision is always set (empty means HEAD of whatever branch).
 # AppProject: every sourceRepos entry is a listed repo (no "*"), so the
-# projects and this rule cannot drift apart.
+# projects and this rule cannot drift apart; and a git repo listed with
+# signingKeys must be covered by a sourceIntegrity policy for that exact URL,
+# mode head or strict, trusting only those keys (ArgoCD then refuses to sync
+# an unsigned commit).
 #
 # Not covered: a Helm repo can republish the same version with new content;
 # ArgoCD does not pin chart digests. See docs/plans/supply-chain-plan.md.
@@ -38,6 +41,10 @@ spec:
                 properties:
                   url: { type: string }
                   revisions:
+                    type: array
+                    items: { type: string }
+                  signingKeys:
+                    description: GPG key IDs; if set, AppProjects must verify commits of this repo with them
                     type: array
                     items: { type: string }
   targets:
@@ -109,6 +116,24 @@ spec:
           rev := object.get(g, "revision", "")
           not git_revision_ok(g.repoURL, rev)
           msg := sprintf("%v: git generator %v revision %q is not one of %v or a commit SHA", [name, g.repoURL, rev, git_repo(g.repoURL).revisions])
+        }
+
+        # AppProject: a repo with signing keys is verified, with those keys only
+        allowed_key(url, k) { k == git_repo(url).signingKeys[_] }
+        integrity_ok(url) {
+          pol := obj.spec.sourceIntegrity.git.policies[_]
+          pol.repos[_].url == url
+          {"head", "strict"}[pol.gpg.mode]
+          count(pol.gpg.keys) > 0
+          count({k | k := pol.gpg.keys[_]; not allowed_key(url, k)}) == 0
+        }
+        violation[{"msg": msg}] {
+          obj.kind == "AppProject"
+          r := obj.spec.sourceRepos[_]
+          keys := object.get(git_repo(r), "signingKeys", [])
+          count(keys) > 0
+          not integrity_ok(r)
+          msg := sprintf("%v: git repo %v is not covered by a sourceIntegrity policy (mode head or strict, keys from %v)", [name, r, keys])
         }
 
         # AppProject: the project's allowlist is a subset of this one

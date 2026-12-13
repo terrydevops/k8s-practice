@@ -4,7 +4,7 @@ metadata:
   name: bootstrap
   namespace: argocd
 spec:
-  project: default
+  project: bootstrap   # modules/gitops-bootstrap/bootstrap-project.yaml.tftpl
   source:
     repoURL: ${repo_url}
     targetRevision: ${revision}

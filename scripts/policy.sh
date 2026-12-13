@@ -14,9 +14,10 @@
 #     the namespace ArgoCD deploys it to (<app>-<env>-app, see
 #     gitops/bootstrap/applicationsets.yaml). Deny violations fail; warnings
 #     are printed and do not.
-#  4. gator test on the ArgoCD objects (gitops/bootstrap, gitops/addons and the
-#     root Application rendered from modules/gitops-bootstrap): where ArgoCD
-#     may pull from (argocd-sources). Deny violations fail.
+#  4. gator test on the ArgoCD objects (gitops/bootstrap, gitops/addons, and the
+#     root Application and its AppProject rendered from modules/gitops-bootstrap):
+#     where ArgoCD may pull from, and that every project verifies commit
+#     signatures of this repo (argocd-sources). Deny violations fail.
 #
 # gator is a pinned release binary, checked against the release's sha256 before
 # use, kept in .local/ (not in git). Needs kubectl (kustomize) and curl.
@@ -96,7 +97,7 @@ for o in $(find gitops/apps -path '*/overlays/*' -name kustomization.yaml | sort
   [ "$rc" -eq 0 ] || failed="$failed $dir"
 done
 
-echo "## 4. ArgoCD objects (gitops/bootstrap, gitops/addons, the root app)"
+echo "## 4. ArgoCD objects (gitops/bootstrap, gitops/addons, the root app and project)"
 # plain manifests in the argocd namespace, plus the root Application that
 # Terraform renders from modules/gitops-bootstrap, with the values envs/local/gitops passes
 a="$work/argocd.yaml"
@@ -107,6 +108,17 @@ if [ -z "$repo_url" ] || [ -z "$revision" ]; then
   echo "repo_url / revision not found in envs/local/gitops/main.tf"; failed="$failed root-app"
 fi
 sed -e "s|\${repo_url}|$repo_url|" -e "s|\${revision}|$revision|" modules/gitops-bootstrap/bootstrap-app.yaml.tftpl >> "$a"
+# the root app's project, as the module renders it: keys from signing_keys,
+# mode from the require_signed_commits default
+key_ids=$(sed -n 's/^ *\([0-9A-F]\{16\}\) *= *file(.*/"\1"/p' envs/local/gitops/main.tf | paste -sd, -)
+required=$(awk '/^variable "require_signed_commits"/{v=1} v&&/default/{print $3; exit}' envs/local/gitops/main.tf)
+if [ -z "$key_ids" ] || [ -z "$required" ]; then
+  echo "signing_keys / require_signed_commits not found in envs/local/gitops/main.tf"; failed="$failed root-project"
+fi
+mode=none; [ "$required" = true ] && mode=head
+echo "---" >> "$a"
+sed -e "s|\${repo_url}|$repo_url|" -e "s|\${gpg_mode}|$mode|" -e "s|\${key_ids}|[$key_ids]|" \
+  modules/gitops-bootstrap/bootstrap-project.yaml.tftpl >> "$a"
 echo "$(grep -c '^kind: \(Application\|ApplicationSet\|AppProject\)$' "$a") ArgoCD objects"
 if "$gator" test --deny-only -f policy/templates -f policy/constraints -f "$a" </dev/null > "$work/argocd.txt" 2>&1; then rc=0; else rc=$?; fi
 sed 's/^/  /' "$work/argocd.txt"
