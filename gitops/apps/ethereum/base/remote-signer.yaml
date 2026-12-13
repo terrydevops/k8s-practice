@@ -67,8 +67,12 @@ spec:
         - name: migrations
           image: consensys/web3signer:26.10.2
           command: ["sh", "-c", "cp -r /opt/web3signer/migrations/postgresql/. /migrations/"]
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { memory: 64Mi }
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities: { drop: ["ALL"] }
           volumeMounts:
             - { name: migrations, mountPath: /migrations }
@@ -86,11 +90,16 @@ spec:
               valueFrom: { secretKeyRef: { name: slashing-db, key: username } }
             - name: DB_PASSWORD
               valueFrom: { secretKeyRef: { name: slashing-db, key: password } }
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { memory: 512Mi }
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities: { drop: ["ALL"] }
           volumeMounts:
             - { name: migrations, mountPath: /migrations, readOnly: true }
+            - { name: flyway-tmp, mountPath: /tmp }
       containers:
         - name: web3signer
           image: consensys/web3signer:26.10.2
@@ -131,11 +140,13 @@ spec:
             limits: { memory: 1Gi }
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities: { drop: ["ALL"] }
           volumeMounts:
             - { name: keys, mountPath: /keys, readOnly: true }
             - { name: genesis, mountPath: /genesis, readOnly: true }
             - { name: vault-token, mountPath: /var/run/secrets/vault, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
       volumes:
         - name: keys
           configMap: { name: web3signer-keys }
@@ -147,6 +158,15 @@ spec:
               - serviceAccountToken: { audience: vault, expirationSeconds: 600, path: token }
         - name: migrations
           emptyDir: { sizeLimit: 8Mi }
+        # Read-only root filesystems (checked on the running devnet,
+        # 2026-12-13): web3signer writes only to /tmp outside its mounts (blst
+        # unpacked from its jar at every start, hsperfdata). flyway ran
+        # without a writable /tmp too; it gets one anyway as the JVM's temp
+        # dir, since a real migration (a web3signer upgrade) was not tried.
+        - name: tmp
+          emptyDir: { sizeLimit: 64Mi }
+        - name: flyway-tmp
+          emptyDir: { sizeLimit: 64Mi }
         - name: genesis
           configMap: { name: genesis }
 ---
@@ -219,13 +239,19 @@ spec:
             limits: { memory: 1Gi }
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities: { drop: ["ALL"] }
           volumeMounts:
             - { name: data, mountPath: /data }
             - { name: genesis, mountPath: /genesis, readOnly: true }
+            - { name: tmp, mountPath: /tmp }
       volumes:
         - name: genesis
           configMap: { name: genesis }
+        # read-only root filesystem: teku writes only to /tmp outside /data
+        # (native libraries unpacked from their jars, hsperfdata)
+        - name: tmp
+          emptyDir: { sizeLimit: 128Mi }
   volumeClaimTemplates:
     - metadata:
         name: data
