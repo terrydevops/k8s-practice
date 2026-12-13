@@ -1,0 +1,8 @@
+# zizmor config (scripts/workflows.sh). zizmor's default lets actions/* and
+# github/* be pinned by tag; here every action, GitHub's own included, must be
+# pinned to a full commit SHA. A tag can be moved (tj-actions, March 2025).
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        "*": hash-pin

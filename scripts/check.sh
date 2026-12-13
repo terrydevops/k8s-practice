@@ -15,9 +15,13 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 K8S_VERSION=1.35.0   # the kind cluster
-KUBECONFORM=ghcr.io/yannh/kubeconform:v0.8.0
-PROMTOOL=prom/prometheus:v3.14.0
-PYTHON=python:3.13.13-alpine3.22
+# images as name:tag@sha256:<digest>: the tag for readers, the digest is what
+# runs (scripts/deps.sh fails on a tag alone). Dependabot does not read shell
+# scripts; to update, resolve the new tag with
+# `docker buildx imagetools inspect <name:tag>` and change both.
+KUBECONFORM=ghcr.io/yannh/kubeconform:v0.8.0@sha256:faffaf43f95aa6425306e1ab8d6fcad72acb9049158f38e574c085ea1ec0f64e
+PROMTOOL=prom/prometheus:v3.14.0@sha256:5ce7540c3c00ef4ab0c9d2c995c6a5b9c421f44b4a115d97a2c7af3b1c21cbb0
+PYTHON=python:3.13.13-alpine3.22@sha256:e81548ac35b07a3bd4805f275107592ef458b1e893c0e04d45aedaa19416cca5
 CRDS_CATALOG=https://raw.githubusercontent.com/datreeio/CRDs-catalog/6e340600b8bfce7a453522e14b4d10f3c74cdc16
 
 # under the repo, not /var/folders: colima shares only the home directory with

@@ -7,7 +7,7 @@
 # eth-practice networks/devnet: mainnet preset, all forks up to electra at genesis).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-PRYSMCTL_IMAGE=gcr.io/offchainlabs/prysm/cmd/prysmctl:v7.1.7
+PRYSMCTL_IMAGE=gcr.io/offchainlabs/prysm/cmd/prysmctl:v7.1.7@sha256:3abe6ad0921ad71cebf1a8bc90298e94da96638b719459cccbba6abf03c192fd
 OUT=gitops/apps/ethereum/overlays/local/genesis
 # under the repo, not /var/folders: colima shares only the home directory with
 # its VM, so a system temp dir would arrive in the container empty

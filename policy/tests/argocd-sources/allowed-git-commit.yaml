@@ -1,0 +1,14 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: alerting
+  namespace: argocd
+spec:
+  project: platform
+  source:
+    repoURL: git://k8s-practice-git/k8s-practice.git
+    targetRevision: "3d3c42e5aac5ba805825da76410c181273ba90b1"
+    path: gitops/platform/alerting
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring

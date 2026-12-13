@@ -1,0 +1,121 @@
+# ArgoCD pulls only from sources we listed, at a pinned revision: the GitOps
+# analogue of dependency confusion. A lookalike Helm repo, or a chart version
+# range, would let someone else decide what runs in the cluster.
+#
+# Application and ApplicationSet (template and git generators):
+#   - a Helm source (has `chart`) comes from a listed Helm repo, at an exact
+#     version (X.Y.Z, optional pre-release): no ranges, no "*", no "latest";
+#   - a git source comes from a listed git repo, at one of the revisions
+#     listed for it, or at a full commit SHA;
+#   - targetRevision is always set (empty means HEAD of whatever branch).
+# AppProject: every sourceRepos entry is a listed repo (no "*"), so the
+# projects and this rule cannot drift apart.
+#
+# Not covered: a Helm repo can republish the same version with new content;
+# ArgoCD does not pin chart digests. See docs/plans/supply-chain-plan.md.
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: argocdsources
+spec:
+  crd:
+    spec:
+      names:
+        kind: ArgoCDSources
+      validation:
+        openAPIV3Schema:
+          type: object
+          properties:
+            helmRepos:
+              description: Helm repository URLs, matched exactly
+              type: array
+              items: { type: string }
+            gitRepos:
+              description: git repository URLs, matched exactly, with the revisions allowed for each
+              type: array
+              items:
+                type: object
+                properties:
+                  url: { type: string }
+                  revisions:
+                    type: array
+                    items: { type: string }
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      rego: |
+        package argocdsources
+
+        obj := input.review.object
+        name := sprintf("%v/%v", [obj.kind, obj.metadata.name])
+
+        # every source of an Application or of an ApplicationSet's template
+        app_spec := obj.spec { obj.kind == "Application" }
+        app_spec := obj.spec.template.spec { obj.kind == "ApplicationSet" }
+
+        sources[s] { s := app_spec.source }
+        sources[s] { s := app_spec.sources[_] }
+
+        helm_repo(url) { url == input.parameters.helmRepos[_] }
+        git_repo(url) = r { r := input.parameters.gitRepos[_]; r.url == url }
+
+        semver_exact(v) { regex.match(`^v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$`, v) }
+        commit_sha(v) { regex.match(`^[0-9a-f]{40}$`, v) }
+
+        git_revision_ok(url, rev) { rev == git_repo(url).revisions[_] }
+        git_revision_ok(url, rev) { git_repo(url); commit_sha(rev) }
+
+        # Helm sources
+        violation[{"msg": msg}] {
+          s := sources[_]
+          s.chart
+          not helm_repo(s.repoURL)
+          msg := sprintf("%v: chart %v from %v, which is not an allowed Helm repo %v", [name, s.chart, s.repoURL, input.parameters.helmRepos])
+        }
+        violation[{"msg": msg}] {
+          s := sources[_]
+          s.chart
+          rev := object.get(s, "targetRevision", "")
+          not semver_exact(rev)
+          msg := sprintf("%v: chart %v targetRevision %q is not an exact version", [name, s.chart, rev])
+        }
+
+        # git sources
+        violation[{"msg": msg}] {
+          s := sources[_]
+          not s.chart
+          not git_repo(s.repoURL)
+          msg := sprintf("%v: git source %v is not an allowed git repo", [name, s.repoURL])
+        }
+        violation[{"msg": msg}] {
+          s := sources[_]
+          not s.chart
+          git_repo(s.repoURL)
+          rev := object.get(s, "targetRevision", "")
+          not git_revision_ok(s.repoURL, rev)
+          msg := sprintf("%v: git source %v targetRevision %q is not one of %v or a commit SHA", [name, s.repoURL, rev, git_repo(s.repoURL).revisions])
+        }
+
+        # ApplicationSet git generators read a repo too
+        violation[{"msg": msg}] {
+          obj.kind == "ApplicationSet"
+          g := obj.spec.generators[_].git
+          not git_repo(g.repoURL)
+          msg := sprintf("%v: git generator %v is not an allowed git repo", [name, g.repoURL])
+        }
+        violation[{"msg": msg}] {
+          obj.kind == "ApplicationSet"
+          g := obj.spec.generators[_].git
+          git_repo(g.repoURL)
+          rev := object.get(g, "revision", "")
+          not git_revision_ok(g.repoURL, rev)
+          msg := sprintf("%v: git generator %v revision %q is not one of %v or a commit SHA", [name, g.repoURL, rev, git_repo(g.repoURL).revisions])
+        }
+
+        # AppProject: the project's allowlist is a subset of this one
+        violation[{"msg": msg}] {
+          obj.kind == "AppProject"
+          r := obj.spec.sourceRepos[_]
+          not helm_repo(r)
+          not git_repo(r)
+          msg := sprintf("%v: sourceRepos entry %q is not an allowed repo", [name, r])
+        }
