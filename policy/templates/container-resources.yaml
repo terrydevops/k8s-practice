@@ -1,0 +1,93 @@
+# Resources set: every container of the listed kinds (containers,
+# initContainers) declares the listed requests and limits. CPU limits are not
+# required on purpose: the clients burst on start and on sync, and a CPU limit
+# would throttle them; memory limits bound an OOM to one container.
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: k8scontainerresources
+spec:
+  crd:
+    spec:
+      names:
+        kind: K8sContainerResources
+      validation:
+        openAPIV3Schema:
+          type: object
+          properties:
+            containerTypes:
+              description: which lists to check, "containers" and/or "initContainers"
+              type: array
+              items: { type: string }
+            requests:
+              type: array
+              items: { type: string }
+            limits:
+              type: array
+              items: { type: string }
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      libs:
+        - |
+          package lib.workload
+
+          # Gatekeeper libs belong to one template: this block is copied into
+          # every template in policy/templates; keep the copies identical.
+
+          # the pod spec of a Pod or of any workload's pod template
+          pod_spec(obj) = spec {
+            obj.kind == "Pod"
+            spec := obj.spec
+          }
+          pod_spec(obj) = spec {
+            template_kinds[obj.kind]
+            spec := obj.spec.template.spec
+          }
+          pod_spec(obj) = spec {
+            obj.kind == "CronJob"
+            spec := obj.spec.jobTemplate.spec.template.spec
+          }
+
+          pod_labels(obj) = labels {
+            obj.kind == "Pod"
+            labels := object.get(obj.metadata, "labels", {})
+          }
+          pod_labels(obj) = labels {
+            template_kinds[obj.kind]
+            labels := object.get(obj.spec.template, ["metadata", "labels"], {})
+          }
+          pod_labels(obj) = labels {
+            obj.kind == "CronJob"
+            labels := object.get(obj.spec.jobTemplate.spec.template, ["metadata", "labels"], {})
+          }
+
+          template_kinds := {"Deployment", "StatefulSet", "DaemonSet", "ReplicaSet", "ReplicationController", "Job"}
+
+          # every container: init, app and ephemeral
+          containers(spec) = c {
+            c := array.concat(
+              array.concat(object.get(spec, "initContainers", []), object.get(spec, "containers", [])),
+              object.get(spec, "ephemeralContainers", []))
+          }
+      rego: |
+        package k8scontainerresources
+
+        import data.lib.workload
+
+        violation[{"msg": msg}] {
+          spec := workload.pod_spec(input.review.object)
+          list := input.parameters.containerTypes[_]
+          c := object.get(spec, list, [])[_]
+          resource := input.parameters.requests[_]
+          not c.resources.requests[resource]
+          msg := sprintf("%v/%v: %v %v has no %v request", [input.review.object.kind, input.review.object.metadata.name, list, c.name, resource])
+        }
+
+        violation[{"msg": msg}] {
+          spec := workload.pod_spec(input.review.object)
+          list := input.parameters.containerTypes[_]
+          c := object.get(spec, list, [])[_]
+          resource := input.parameters.limits[_]
+          not c.resources.limits[resource]
+          msg := sprintf("%v/%v: %v %v has no %v limit", [input.review.object.kind, input.review.object.metadata.name, list, c.name, resource])
+        }

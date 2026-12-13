@@ -1,0 +1,20 @@
+apiVersion: test.gatekeeper.sh/v1alpha1
+kind: Suite
+metadata: { name: signer-identity }
+tests:
+  - name: signer-identity
+    template: ../../templates/signer-identity.yaml
+    constraint: ../../constraints/signer-identity.yaml
+    cases:
+      - name: allowed
+        object: allowed.yaml
+        assertions: [{ violations: no }]
+      - name: borrowed-account
+        object: disallowed-borrowed-account.yaml
+        assertions: [{ violations: 1, message: "reserved for pods labelled app.kubernetes.io/name=web3signer" }]
+      - name: vault-token-for-non-signer
+        object: disallowed-vault-token.yaml
+        assertions: [{ violations: 1, message: "as service account default" }]
+      - name: crossed-groups
+        object: disallowed-crossed-groups.yaml
+        assertions: [{ violations: 1, message: "uses signer service account web3signer" }]

@@ -1,0 +1,17 @@
+# App containers: CPU and memory requests (scheduling), memory limit.
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: K8sContainerResources
+metadata:
+  name: container-resources
+spec:
+  enforcementAction: deny
+  match:
+    namespaces: ["ethereum-*"]
+    kinds:
+      - { apiGroups: [""], kinds: ["Pod"] }
+      - { apiGroups: ["apps"], kinds: ["Deployment", "StatefulSet", "DaemonSet", "ReplicaSet"] }
+      - { apiGroups: ["batch"], kinds: ["Job", "CronJob"] }
+  parameters:
+    containerTypes: ["containers"]
+    requests: ["cpu", "memory"]
+    limits: ["memory"]
