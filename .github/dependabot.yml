@@ -34,3 +34,17 @@ updates:
       default-days: 7
     commit-message:
       prefix: terraform
+
+  # Base images of our own images (FROM name:tag@sha256:...): tag and digest
+  # move together. A new base means a new release (release.yml) to take effect.
+  - package-ecosystem: docker
+    directories:
+      - /images/duty-exporter
+      - /images/rpc-prober
+      - /images/rpc-health-sidecar
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    commit-message:
+      prefix: images

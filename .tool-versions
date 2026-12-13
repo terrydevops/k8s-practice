@@ -7,9 +7,13 @@
 #   kubeconform, promtool, python: image tag@digest in scripts/check.sh
 #   zizmor, actionlint: container digests in scripts/workflows.sh
 #   terraform  scripts/deps.sh (TERRAFORM_VERSION and per-platform sha256)
+#   cosign, buildkit: image digests in .github/workflows/release.yml and
+#             scripts/verify-image.sh (trivy there: same pin as scripts/trivy.sh)
 gitleaks 8.30.1
 gator 3.24.0
 trivy 0.76.2
 zizmor 1.33.1
 actionlint 1.7.12
 terraform 1.17.3
+cosign 3.1.6
+buildkit 0.35.1
