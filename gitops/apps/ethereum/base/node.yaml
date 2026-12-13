@@ -63,8 +63,12 @@ spec:
                 [ -n "$pid" ] && echo "p2p-static-peers: [\"/dns4/archive-0.archive/tcp/9000/p2p/$pid\"]" >> /peers/teku.yaml
               fi
               cat /peers/teku.yaml
+          resources:
+            requests: { cpu: 10m, memory: 16Mi }
+            limits: { memory: 64Mi }
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities: { drop: ["ALL"] }
           volumeMounts:
             - { name: jwt, mountPath: /jwt }
@@ -111,11 +115,13 @@ spec:
             limits: { memory: 2Gi }
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities: { drop: ["ALL"] }
           volumeMounts:
             - { name: data, mountPath: /data }
             - { name: jwt, mountPath: /jwt, readOnly: true }
             - { name: genesis, mountPath: /genesis, readOnly: true }
+            - { name: besu-tmp, mountPath: /tmp }
         - name: teku
           image: consensys/teku:26.9.1
           env:
@@ -174,6 +180,7 @@ spec:
             limits: { memory: 2Gi }
           securityContext:
             allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
             capabilities: { drop: ["ALL"] }
           volumeMounts:
             - { name: data, mountPath: /data }
@@ -181,7 +188,19 @@ spec:
             - { name: genesis, mountPath: /genesis, readOnly: true }
             - { name: beacon-genesis, mountPath: /beacon-genesis, readOnly: true }
             - { name: peers, mountPath: /peers, readOnly: true }
+            - { name: teku-tmp, mountPath: /tmp }
       volumes:
+        # Read-only root filesystems: the only place either JVM writes outside
+        # /data is java.io.tmpdir (/tmp): native libraries unpacked from their
+        # jars at every start (rocksdb, leveldb, blst, secp256k1, kzg, ...),
+        # hsperfdata, and for besu the JDK Flight Recorder repository (its
+        # image starts JFR; disk recordings default to a 250 MB cap). Found
+        # from the containers' overlay upper dirs on the running devnet,
+        # 2026-12-13. One volume each, so neither can fill the other's.
+        - name: besu-tmp
+          emptyDir: { sizeLimit: 512Mi }
+        - name: teku-tmp
+          emptyDir: { sizeLimit: 128Mi }
         - name: peers
           emptyDir: { sizeLimit: 1Mi }
         - name: beacon-genesis
