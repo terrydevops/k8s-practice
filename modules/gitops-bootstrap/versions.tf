@@ -4,7 +4,7 @@ terraform {
     # pinned to the versions eks-practice v2 ran with
     helm = {
       source  = "hashicorp/helm"
-      version = "2.17.0"
+      version = "3.3.0"
     }
     kubernetes = {
       source  = "hashicorp/kubernetes"
