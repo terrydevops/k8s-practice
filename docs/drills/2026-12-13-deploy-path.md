@@ -157,3 +157,90 @@ afterwards; no namespace was created.
 - Mode `head` checks the commit being synced, not its history; that is what
   GitHub signs for a squash merge. `strict` would fail on the unsigned history
   before the first signed merge.
+
+## Live after merge
+
+PR #1 and PR #3 were squash-merged on GitHub; `main` is `5cb6fa5`, signed by
+the web-flow key. Rolled out to the local devnet, then verification switched
+on and tested on the real projects.
+
+Order (slashing rule: never two instances of the same validator keys):
+auto-sync removed from the `bootstrap` Application and from the `apps`
+ApplicationSet template (specs backed up first; `ethereum-local` lost it
+too), `validator` and `remote-vc` scaled to 0 and their pods gone, then:
+
+```
+$ scripts/local-git.sh sync
+2026-12-13T10:01:50Z published origin/main 5cb6fa5650f591a6bf2db32ea2467e36a2f11b3a (signed by web-flow 968479A1AFF927E37D1A566BB5690EEEBB952194)
+published origin/main @ 5cb6fa5 to git://k8s-practice-git/k8s-practice.git
+```
+
+The mirror moved from `afdc7a7` (an ancestor, so no `--allow-rollback`).
+`terraform apply` in `envs/local/gitops` (default `require_signed_commits=true`):
+`0 to add, 1 to change, 0 to destroy`, the argo-cd release; its values
+differ in one line, the `bootstrap` project's `mode: none` -> `mode: head`.
+After a hard refresh, `bootstrap` (now verified) was OutOfSync on the three
+AppProjects and, from the pause, the `apps` ApplicationSet. Only the
+AppProjects were synced (10:03:03); then `ethereum-local` (10:03:48), which
+set `validator` and `remote-vc` back to 1. Auto-sync was put back; the three
+specs are identical to the backups (`diff` of `jq -S`). All 12 Applications
+Synced at `5cb6fa5` or their chart version, no condition, auto-sync on.
+
+```
+$ kubectl -n argocd get appproject -o json | jq -r '.items[] | "\(.metadata.name): \(.spec.sourceIntegrity.git.policies // "none" | tostring)"'
+apps: [{"gpg":{"keys":["B5690EEEBB952194"],"mode":"head"},"repos":[{"url":"git://k8s-practice-git/k8s-practice.git"}]}]
+bootstrap: [{"gpg":{"keys":["B5690EEEBB952194"],"mode":"head"},"repos":[{"url":"git://k8s-practice-git/k8s-practice.git"}]}]
+default: none
+platform: [{"gpg":{"keys":["B5690EEEBB952194"],"mode":"head"},"repos":[{"url":"git://k8s-practice-git/k8s-practice.git"}]}]
+```
+
+(`default` has no `sourceIntegrity`: it allows no repo at all.)
+
+### The real projects refuse an unsigned commit
+
+No throwaway repo this time. Three throwaway Applications in the real `apps`
+and `platform` projects, reading the real mirror, each pinned to a commit
+(`targetRevision` = a SHA): `afdc7a7`, the old `main`, which is unsigned and
+still in the mirror's history, and `5cb6fa5`. No sync policy; path
+`docs/drills`, which holds no manifests, so nothing could be deployed;
+destination `drill-signing-app`, which does not exist. After one refresh:
+
+```
+drill-live-apps-signed: project=apps sync=Synced rev=5cb6fa5650f591a6bf2db32ea2467e36a2f11b3a
+drill-live-apps-unsigned: project=apps sync=Synced rev=afdc7a707ba6fa6422da59443e0bc57a14e7392b
+  ComparisonError: GIT/GPG: Failed verifying revision afdc7a707ba6fa6422da59443e0bc57a14e7392b by 'Task <>': unsigned (key_id=)
+drill-live-platform-unsigned: project=platform sync=Synced rev=afdc7a707ba6fa6422da59443e0bc57a14e7392b
+  ComparisonError: GIT/GPG: Failed verifying revision afdc7a707ba6fa6422da59443e0bc57a14e7392b by 'Task <>': unsigned (key_id=)
+```
+
+The status column says `Synced` for the unsigned ones only because nothing
+was rendered to compare; the condition is the refusal. A sync of each `apps`
+Application:
+
+```
+drill-live-apps-signed: sync attempt phase=Succeeded message=successfully synced (no more tasks)
+drill-live-apps-unsigned: sync attempt phase=Error message=ComparisonError: GIT/GPG: Failed verifying revision afdc7a707ba6fa6422da59443e0bc57a14e7392b by 'Task <>': unsigned (key_id=)
+```
+
+So the same commit that ran the devnet this morning can no longer be synced.
+The three Applications were deleted; no namespace was created, the mirror
+was not touched.
+
+### Seen during the rollout
+
+- `archive-0` stayed on its old revision after the sync: a StatefulSet does
+  not replace a pod that never became Ready (it was in CrashLoopBackOff on
+  the weak-subjectivity check). Deleting the pod by hand brought it up on the
+  new revision with `--ignore-ws-check`; lighthouse starts (head slot 793,
+  finalized epoch 23), but had 0 peers for the first minutes, so no range
+  sync yet: teku's static peer to the archive is written only when node-0
+  starts, and node-0 restarted (10:03) while archive-0 was still down; the
+  dial lighthouse makes at its own start did not connect. Open.
+- A hard refresh of `chaos-mesh` re-renders its chart, which generates new
+  webhook certificates each time; selfHeal then syncs them and restarts the
+  chaos controller and daemons. Harmless, but refresh that app only when
+  needed.
+- With read-only root filesystems on every ethereum container (checked on
+  each pod spec), no container logged "Read-only file system". The signers
+  loaded 16 and 48 keys, prevented signings 0; prysm attesting at once, the
+  remote VC in its doppelganger wait.
