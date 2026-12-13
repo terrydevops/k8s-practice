@@ -8,7 +8,7 @@ spec:
     metadata: { labels: { app.kubernetes.io/name: duty-exporter } }
     spec:
       containers:
-        - { name: exporter, image: node:26.8.1-alpine }
+        - { name: exporter, image: node:26.14.0-alpine }
       volumes:
         - name: vault-token
           projected:

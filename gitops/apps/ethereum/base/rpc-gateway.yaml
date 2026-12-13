@@ -60,7 +60,7 @@ spec:
           volumeMounts:
             - { name: config, mountPath: /usr/local/etc/haproxy/haproxy.cfg, subPath: haproxy.cfg, readOnly: true }
         - name: health-sidecar
-          image: node:26.8.1-alpine
+          image: node:26.14.0-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb
           command: ["node", "/app/health-sidecar.mjs"]
           env:
             - { name: BESU_RPC, value: "http://node-0.node:8545" }
@@ -115,7 +115,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: prober
-          image: node:26.8.1-alpine
+          image: node:26.14.0-alpine@sha256:454d0b047f8c94058fee4e5c4c05c6ff84eb61989321c334cbb6f343f295a9eb
           command: ["node", "/app/prober.mjs"]
           env:
             - { name: GATEWAY_URL, value: "http://gateway:8548" }

@@ -127,11 +127,15 @@ that already limits what a bad image could send out.
 **Phase 2 status (2026-12-13): built and tested locally; first release not cut.**
 
 - [x] `images/duty-exporter`, `images/rpc-prober`, `images/rpc-health-sidecar`:
-      `FROM node:26.8.1-alpine@sha256:2d984a15...d298a3` (index digest; the version the
-      manifests run), `apk upgrade` at build (the base was built 2026-08-27 and had 12 fixed HIGH
-      CVEs in busybox, openssl, musl, zlib), npm/yarn/corepack removed, script `0444` owned by
+      `FROM node:26.14.0-alpine@sha256:454d0b04...95a9eb` (index digest, image built 2026-12-04;
+      the version the manifests run), npm/yarn/corepack removed, script `0444` owned by
       root, `USER 1000:1000`. Ran with `--read-only --cap-drop ALL`: metrics answer, `/app` and
       `/tmp` not writable. The build context is the script's current directory (one copy).
+      Decision 2026-12-13: no `apk upgrade` at build (it made builds depend on the Alpine
+      repository at build time). The first base, `node:26.8.1-alpine` (built 2026-08-27), had 12
+      fixed HIGH CVEs in busybox, openssl, musl, zlib; moving to node 26.14.0 (alpine 3.25.0)
+      clears them: Trivy 0 HIGH/CRITICAL on amd64 and arm64 for all three images. The manifests
+      that still run the plain node image use the same tag@digest.
 - [x] `release.yml`: tag `v*.*.*` (must be on `main`), job in environment `release`;
       `permissions: {}`, the release job `contents: read`, `packages: write`, `id-token: write`
       (no `attestations: write`: GitHub artifact attestations are not used, the image index that
