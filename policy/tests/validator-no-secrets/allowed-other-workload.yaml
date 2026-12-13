@@ -1,0 +1,15 @@
+# web3signer reads the slashing-db Secret; the rule is about validator clients only
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: web3signer, namespace: ethereum-local-app }
+spec:
+  selector: { matchLabels: { app.kubernetes.io/name: web3signer } }
+  template:
+    metadata: { labels: { app.kubernetes.io/name: web3signer } }
+    spec:
+      containers:
+        - name: web3signer
+          image: consensys/web3signer:26.10.2
+          env:
+            - name: DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: slashing-db, key: password } }

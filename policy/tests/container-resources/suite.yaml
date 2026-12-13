@@ -1,0 +1,20 @@
+apiVersion: test.gatekeeper.sh/v1alpha1
+kind: Suite
+metadata: { name: container-resources }
+tests:
+  - name: container-resources
+    template: ../../templates/container-resources.yaml
+    constraint: ../../constraints/container-resources.yaml
+    cases:
+      - name: allowed
+        object: allowed.yaml
+        assertions: [{ violations: no }]
+      - name: init-containers-not-checked-here
+        object: ../init-container-resources/disallowed.yaml
+        assertions: [{ violations: no }]
+      - name: missing
+        object: disallowed.yaml
+        assertions:
+          - { violations: 4 }
+          - { violations: 1, message: "containers app has no memory limit" }
+          - { violations: 3, message: "containers sidecar" }

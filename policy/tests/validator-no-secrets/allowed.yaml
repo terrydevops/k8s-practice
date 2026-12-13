@@ -1,0 +1,18 @@
+# the prysm client as in validator.yaml: genesis ConfigMap and its data volume only
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: { name: validator, namespace: ethereum-local-app }
+spec:
+  serviceName: validator
+  selector: { matchLabels: { app.kubernetes.io/name: validator } }
+  template:
+    metadata: { labels: { app.kubernetes.io/name: validator } }
+    spec:
+      containers:
+        - name: prysm
+          image: gcr.io/offchainlabs/prysm/validator:v7.1.7
+          volumeMounts:
+            - { name: genesis, mountPath: /genesis, readOnly: true }
+      volumes:
+        - name: genesis
+          configMap: { name: genesis }

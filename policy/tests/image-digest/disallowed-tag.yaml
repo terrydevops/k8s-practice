@@ -1,0 +1,7 @@
+# our registry, but a tag
+apiVersion: v1
+kind: Pod
+metadata: { name: tag, namespace: ethereum-local-app }
+spec:
+  containers:
+    - { name: app, image: "ghcr.io/terrydevops/duty-exporter:v1.0.0" }

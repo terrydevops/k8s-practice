@@ -1,0 +1,86 @@
+# Images come from our own registry, pinned by digest: the reference starts
+# with one of the allowed repository prefixes and ends in @sha256:<64 hex>.
+# A tag alone can be moved; a digest names exactly one image.
+apiVersion: templates.gatekeeper.sh/v1
+kind: ConstraintTemplate
+metadata:
+  name: k8simagedigest
+spec:
+  crd:
+    spec:
+      names:
+        kind: K8sImageDigest
+      validation:
+        openAPIV3Schema:
+          type: object
+          properties:
+            repositories:
+              description: allowed prefixes, each ending in "/"
+              type: array
+              items: { type: string }
+  targets:
+    - target: admission.k8s.gatekeeper.sh
+      libs:
+        - |
+          package lib.workload
+
+          # Gatekeeper libs belong to one template: this block is copied into
+          # every template in policy/templates; keep the copies identical.
+
+          # the pod spec of a Pod or of any workload's pod template
+          pod_spec(obj) = spec {
+            obj.kind == "Pod"
+            spec := obj.spec
+          }
+          pod_spec(obj) = spec {
+            template_kinds[obj.kind]
+            spec := obj.spec.template.spec
+          }
+          pod_spec(obj) = spec {
+            obj.kind == "CronJob"
+            spec := obj.spec.jobTemplate.spec.template.spec
+          }
+
+          pod_labels(obj) = labels {
+            obj.kind == "Pod"
+            labels := object.get(obj.metadata, "labels", {})
+          }
+          pod_labels(obj) = labels {
+            template_kinds[obj.kind]
+            labels := object.get(obj.spec.template, ["metadata", "labels"], {})
+          }
+          pod_labels(obj) = labels {
+            obj.kind == "CronJob"
+            labels := object.get(obj.spec.jobTemplate.spec.template, ["metadata", "labels"], {})
+          }
+
+          template_kinds := {"Deployment", "StatefulSet", "DaemonSet", "ReplicaSet", "ReplicationController", "Job"}
+
+          # every container: init, app and ephemeral
+          containers(spec) = c {
+            c := array.concat(
+              array.concat(object.get(spec, "initContainers", []), object.get(spec, "containers", [])),
+              object.get(spec, "ephemeralContainers", []))
+          }
+      rego: |
+        package k8simagedigest
+
+        import data.lib.workload
+
+        violation[{"msg": msg}] {
+          spec := workload.pod_spec(input.review.object)
+          c := workload.containers(spec)[_]
+          not allowed_repository(c.image)
+          msg := sprintf("%v/%v: container %v image %v is not from %v", [input.review.object.kind, input.review.object.metadata.name, c.name, c.image, input.parameters.repositories])
+        }
+
+        violation[{"msg": msg}] {
+          spec := workload.pod_spec(input.review.object)
+          c := workload.containers(spec)[_]
+          not regex.match(`@sha256:[a-f0-9]{64}$`, c.image)
+          msg := sprintf("%v/%v: container %v image %v is not pinned by digest", [input.review.object.kind, input.review.object.metadata.name, c.name, c.image])
+        }
+
+        allowed_repository(image) {
+          startswith(image, input.parameters.repositories[_])
+        }

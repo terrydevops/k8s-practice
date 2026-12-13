@@ -1,0 +1,17 @@
+# Warn only until phases 2-3 of docs/plans/supply-chain-plan.md: today every
+# image is third-party and pinned by tag, so deny would block everything.
+# Switch to deny once the overlays reference GHCR copies by digest.
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: K8sImageDigest
+metadata:
+  name: image-digest
+spec:
+  enforcementAction: warn
+  match:
+    namespaces: ["ethereum-*"]
+    kinds:
+      - { apiGroups: [""], kinds: ["Pod"] }
+      - { apiGroups: ["apps"], kinds: ["Deployment", "StatefulSet", "DaemonSet", "ReplicaSet"] }
+      - { apiGroups: ["batch"], kinds: ["Job", "CronJob"] }
+  parameters:
+    repositories: ["ghcr.io/terrydevops/"]

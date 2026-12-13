@@ -1,0 +1,16 @@
+# one container with no memory limit, one with nothing at all
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: { name: unbounded, namespace: ethereum-local-app }
+spec:
+  serviceName: unbounded
+  selector: { matchLabels: { app.kubernetes.io/name: unbounded } }
+  template:
+    metadata: { labels: { app.kubernetes.io/name: unbounded } }
+    spec:
+      containers:
+        - name: app
+          image: busybox:1.37.0
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+        - { name: sidecar, image: busybox:1.37.0 }

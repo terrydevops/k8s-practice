@@ -1,0 +1,21 @@
+# the remote VC asking for a Vault token and a Secret in env
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: { name: remote-vc, namespace: ethereum-local-app }
+spec:
+  serviceName: remote-vc
+  selector: { matchLabels: { app.kubernetes.io/name: remote-vc } }
+  template:
+    metadata: { labels: { app.kubernetes.io/name: remote-vc } }
+    spec:
+      containers:
+        - name: teku
+          image: consensys/teku:26.9.1
+          env:
+            - name: KEY
+              valueFrom: { secretKeyRef: { name: interop-48, key: value } }
+      volumes:
+        - name: vault-token
+          projected:
+            sources:
+              - serviceAccountToken: { audience: vault, path: token }

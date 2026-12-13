@@ -1,0 +1,15 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: { name: host-network, namespace: ethereum-local-app }
+spec:
+  serviceName: host-network
+  selector: { matchLabels: { app.kubernetes.io/name: host-network } }
+  template:
+    metadata: { labels: { app.kubernetes.io/name: host-network } }
+    spec:
+      hostNetwork: true
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - { name: app, image: busybox:1.37.0 }

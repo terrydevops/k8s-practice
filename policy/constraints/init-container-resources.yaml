@@ -1,0 +1,20 @@
+# Init containers: warn only. None of today's set resources (busybox prepare,
+# geth-init, web3signer migrations, flyway); each runs for seconds before the
+# app starts. Adding them restarts the signers and both beacon pairs, so it
+# is a change of its own, not part of the CI work. Then switch this to deny.
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: K8sContainerResources
+metadata:
+  name: init-container-resources
+spec:
+  enforcementAction: warn
+  match:
+    namespaces: ["ethereum-*"]
+    kinds:
+      - { apiGroups: [""], kinds: ["Pod"] }
+      - { apiGroups: ["apps"], kinds: ["Deployment", "StatefulSet", "DaemonSet", "ReplicaSet"] }
+      - { apiGroups: ["batch"], kinds: ["Job", "CronJob"] }
+  parameters:
+    containerTypes: ["initContainers"]
+    requests: ["cpu", "memory"]
+    limits: ["memory"]

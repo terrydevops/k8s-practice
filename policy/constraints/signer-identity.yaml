@@ -1,0 +1,19 @@
+# Service account = Vault role = signer group (scripts/vault.sh, role()).
+apiVersion: constraints.gatekeeper.sh/v1beta1
+kind: K8sSignerIdentity
+metadata:
+  name: signer-identity
+spec:
+  enforcementAction: deny
+  match:
+    namespaces: ["ethereum-*"]
+    kinds:
+      - { apiGroups: [""], kinds: ["Pod"] }
+      - { apiGroups: ["apps"], kinds: ["Deployment", "StatefulSet", "DaemonSet", "ReplicaSet"] }
+      - { apiGroups: ["batch"], kinds: ["Job", "CronJob"] }
+  parameters:
+    vaultAudience: vault
+    podLabel: app.kubernetes.io/name
+    signers:
+      - { serviceAccount: web3signer, podLabelValue: web3signer }
+      - { serviceAccount: web3signer-prysm, podLabelValue: web3signer-prysm }
