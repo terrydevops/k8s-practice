@@ -23,8 +23,17 @@
 # - Teku goes into lighthouse's --boot-nodes twice: as its ENR (discovery) and
 #   as a multiaddr (a direct TCP dial). --libp2p-addresses is deprecated in
 #   lighthouse v8.2; on the rebuild after the Docker reset it never connected.
-# - No checkpoint sync: an archive geth must execute every block from genesis,
-#   so lighthouse syncs from genesis and hands geth each block in order.
+# - Checkpoint sync from node-0's teku (--checkpoint-sync-url), used only
+#   when lighthouse's database is empty. Until 2026-12-13 lighthouse synced
+#   from genesis; after the devnet was stopped for two weeks it stuck at slot
+#   793 in front of ~108k empty slots (one peer, ~0% CPU) and the archive
+#   data was reset (docs/drills/2026-12-13-archive-reset.md).
+#   Geth is still an archive that executes every block from genesis: with
+#   --syncmode=full and an empty datadir it fetches the headers back to
+#   genesis from besu and executes all blocks forward (--gcmode=archive).
+#   Lighthouse backfills blocks to genesis (--genesis-backfill). Beacon
+#   states before the checkpoint are not served: --archive would rebuild
+#   them after backfill, not set here. The archive RPC is geth's.
 apiVersion: apps/v1
 kind: StatefulSet
 metadata:
@@ -176,11 +185,17 @@ spec:
             # short; after the devnet was stopped for two weeks lighthouse
             # refused to start ("head state is outside the weak subjectivity
             # period", 2026-12-13) while teku carried on. Devnet only.
+            # Still needed with checkpoint sync: the check runs at every start,
+            # so the next long stop would trip it again.
+            # --checkpoint-sync-url: teku on node-0, by DNS name; only read when
+            # the database is empty.
             - |
               exec lighthouse bn \
                 --testnet-dir=/testnet \
                 --ignore-ws-check \
                 --datadir=/data/lighthouse \
+                --checkpoint-sync-url=http://node-0.node:5051 \
+                --genesis-backfill \
                 --boot-nodes="$(cat /peers/enr),$(cat /peers/multiaddr)" \
                 --execution-endpoint=http://localhost:8551 \
                 --execution-jwt=/jwt/jwt.hex \
