@@ -1,6 +1,6 @@
 # Changes to what checks the code, and to what is trusted, need the owner's
 # review. Only enforced once branch protection requires code owner review
-# (see README, "Recommended repository settings").
+# (see README, "Repository settings").
 
 # CI, Dependabot, zizmor config, this file
 /.github/                    @terrydevops
