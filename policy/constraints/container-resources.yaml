@@ -6,7 +6,7 @@ metadata:
 spec:
   enforcementAction: deny
   match:
-    namespaces: ["ethereum-*"]
+    namespaces: ["*-app"]
     kinds:
       - { apiGroups: [""], kinds: ["Pod"] }
       - { apiGroups: ["apps"], kinds: ["Deployment", "StatefulSet", "DaemonSet", "ReplicaSet"] }

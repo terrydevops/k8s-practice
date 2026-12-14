@@ -1,0 +1,12 @@
+# OWASP Dependency-Track: stores SBOMs and keeps matching their components
+# against mirrored vulnerability data (NVD, OSV, GitHub advisories), so a CVE
+# published after a release still shows up on the images that carry it.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+labels:
+  - pairs: { app.kubernetes.io/part-of: dependency-track }
+resources:
+  - database.yaml
+  - apiserver.yaml
+  - frontend.yaml
+  - network-policy.yaml

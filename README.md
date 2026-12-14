@@ -47,6 +47,8 @@ gitops/
   apps/ethereum/
     base/              node StatefulSet (besu + teku), validator StatefulSet
     overlays/local/    genesis ConfigMap for this chain
+  apps/dependency-track/  SBOM store and vulnerability tracking (see below)
+  platform/scheduling/ PriorityClass for tools that yield to the devnet
 chain/                 consensus config and EL genesis template (from eth-practice)
 scripts/
   gen-genesis.sh       new chain genesis into overlays/local/genesis
@@ -85,7 +87,8 @@ served commit backwards needs `--allow-rollback` and is logged
 project that stops verifying. Drill: `docs/drills/2026-12-13-deploy-path.md`.
 
 UIs: `scripts/ui.sh` port-forwards ArgoCD (8080), Grafana (3002), Prometheus
-(9092) and Alertmanager (9094), and prints the commands that read the logins.
+(9092), Alertmanager (9094) and Dependency-Track (UI 8085, API 8086), and
+prints the commands that read the logins.
 
 ## Monitoring
 
@@ -214,6 +217,59 @@ Started by hand, never synced automatically. Reports in `docs/drills/`:
   (attestations, blocks) fail closed, the rest carry on, signing resumes by
   itself, 0 refused signatures.
 
+## Dependency-Track (`apps/dependency-track/`)
+
+OWASP Dependency-Track v5 keeps the SBOMs of what runs here and matches
+their components against mirrored vulnerability data (NVD, OSV, GitHub
+advisories) on a schedule, so a CVE published after an image was scanned
+still shows up on the images that carry it. CI's Trivy only sees a change
+when it is made.
+
+- **Plain manifests, not the Helm chart.** Adapted from the official chart
+  (`DependencyTrack/helm-charts` `dependency-track-2.11.0`, monolith
+  topology), so CI renders, schema-checks and policy-checks them like the
+  devnet; an ArgoCD Helm source is rendered only in the cluster. Deployed by
+  the `apps` ApplicationSet into `dependency-track-local-app` (project `apps`:
+  no cluster-scoped objects but its Namespace).
+- **Images** `ghcr.io/dependencytrack/{apiserver,frontend}:5.2.3` by digest.
+  Both carry signed SLSA provenance (GitHub artifact attestations) from the
+  project's `_meta-build.yaml` at tag `5.2.3`; checked with
+  `gh attestation verify oci://<image>@<digest> --repo DependencyTrack/<repo>
+  --source-ref refs/tags/5.2.3 --signer-workflow
+  DependencyTrack/<repo>/.github/workflows/_meta-build.yaml` (a wrong repo or
+  digest fails). Docker Hub serves the same index digests.
+- **Database**: v5 supports PostgreSQL only. One CloudNativePG instance
+  (`dtrack-pg`, same signed image as the slashing database); the operator
+  makes the login Secret, the API server reads it from files. Everything in
+  it can be rebuilt (re-upload, re-mirror): no standbys, no backups.
+- **Sized to yield to the devnet.** Memory limits: API server 1536Mi (heap
+  60%), database 512Mi, UI 128Mi: 2176Mi in all. Requests sit below use and
+  every pod has PriorityClass `lab-tools` (value -1000, never preempts;
+  `gitops/platform/scheduling`), so under memory pressure the kubelet evicts
+  these first. Before it was first deployed the VM had to have its limits
+  plus 1.5 GiB free.
+- **Hardened like the devnet**: non-root, seccomp, read-only root
+  filesystems (the API server writes `/data`, a volume, and `/tmp`; the UI's
+  nginx writes `/tmp` and `/etc/nginx/conf.d`, and its `config.json` is a
+  ConfigMap), ingress denied but the API server to its database and the
+  operator. Egress is open: mirroring needs the internet.
+- **Logins**: `admin` / `admin`, the built-in default, which Dependency-Track
+  makes you change at the first login (in the UI, not from here). API keys
+  belong to a team or service account, created in the UI; keep one in
+  `~/.config/secrets/dependency-track.env` (chmod 600), never in git.
+- **Vulnerability sources** are enabled in the UI (Administration >
+  Vulnerability Sources); the first mirror takes a while.
+- **Upload an SBOM** (CycloneDX JSON, one project per image, version = tag):
+
+  ```bash
+  set -a; . ~/.config/secrets/dependency-track.env; set +a
+  curl -sS -X POST http://localhost:8086/api/v1/bom -H "X-Api-Key: $DT_API_KEY" \
+    -F autoCreate=true -F projectName=<image> -F projectVersion=<tag> -F bom=@<file>.cdx.json
+  ```
+
+  Follow-up: `release.yml` already makes a CycloneDX SBOM per image; it could
+  upload it too, once Dependency-Track is reachable from outside the cluster.
+
 ## Checks (`scripts/check.sh`)
 
 Every kustomize directory rendered and checked with `kubeconform -strict`
@@ -285,7 +341,9 @@ needs, and every action pinned to a full commit SHA:
 | `image-digest` | warn | images from `ghcr.io/terrydevops/` by digest; warn until phases 2-3 |
 | `argocd-sources` | deny | ArgoCD Applications, ApplicationSets and AppProjects (namespace `argocd`) use only this repo (at `main` or a commit SHA) and the six Helm repos in use, charts at an exact version; no `*` in `sourceRepos`; every project that uses this repo verifies its commits with GitHub's web-flow key only |
 
-The workload constraints match the `ethereum-*` namespaces; `argocd-sources`
+`pod-hardening` and the two resource rules match every app namespace
+(`*-app`); the signer and validator rules and `image-digest` match the
+`ethereum-*` namespaces; `argocd-sources`
 is tested against `gitops/bootstrap`, `gitops/addons` and the root
 Application and its project that Terraform renders. Terraform has no policy
 yet: today it only creates a kind cluster and ArgoCD, with nothing that a

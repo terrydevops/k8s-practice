@@ -12,6 +12,9 @@ tests:
       - name: other-namespace-not-matched
         object: allowed-other-namespace.yaml
         assertions: [{ violations: no }]
+      - name: other-app-namespace
+        object: disallowed-other-app.yaml
+        assertions: [{ violations: 1, message: "container app does not set runAsNonRoot" }]
       - name: privileged
         object: disallowed-privileged.yaml
         assertions: [{ violations: 1, message: "container app is privileged" }]

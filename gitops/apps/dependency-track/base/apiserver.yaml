@@ -1,0 +1,144 @@
+# Dependency-Track API server (v5, one JVM: REST API, BOM processing,
+# vulnerability analysis, mirroring of NVD / OSV / GitHub advisories).
+#
+# Adapted from the official chart (DependencyTrack/helm-charts,
+# dependency-track-2.11.0, "monolith" topology) as plain manifests, so CI
+# renders and policy-checks them like the rest of gitops/apps.
+#
+# Memory, for a lab VM shared with the devnet: the docs suggest 2 GB per
+# instance and say below 1 GB is unlikely to keep up; the chart's quickstart
+# uses 1 GiB. Here the limit is 1536Mi and the heap 60% of it (~920 MiB; the
+# image's default is 80%, which leaves too little for metaspace, threads and
+# direct buffers under a hard limit). The request is lower than the use on
+# purpose: with priority class lab-tools that makes this pod the kubelet's
+# first eviction choice when the nodes run short (see
+# gitops/platform/scheduling).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: dependency-track
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: apiserver-data
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests: { storage: 2Gi }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: apiserver
+  labels: { app.kubernetes.io/name: dependency-track-apiserver }
+spec:
+  replicas: 1
+  # one pod on a ReadWriteOnce volume, and never two JVMs at once
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app.kubernetes.io/name: dependency-track-apiserver }
+  template:
+    metadata:
+      labels: { app.kubernetes.io/name: dependency-track-apiserver }
+    spec:
+      serviceAccountName: dependency-track
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      priorityClassName: lab-tools
+      # lets in-flight BOM uploads finish
+      terminationGracePeriodSeconds: 120
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: apiserver
+          # signed SLSA provenance from DependencyTrack/dependency-track's
+          # _meta-build.yaml at refs/tags/5.2.3 (GitHub artifact attestation,
+          # checked with `gh attestation verify`); same index digest on
+          # docker.io/dependencytrack/apiserver
+          image: ghcr.io/dependencytrack/apiserver:5.2.3@sha256:d676e488cd25b4d4fc20c0354521ae0a647778da2c8bb81482b8959c32474535
+          env:
+            - name: EXTRA_JAVA_OPTIONS
+              value: "-XX:MaxRAMPercentage=60.0"
+            - name: DT_DATASOURCE_URL
+              value: "jdbc:postgresql://dtrack-pg-rw:5432/dtrack?reWriteBatchedInserts=true"
+            # read from the operator's Secret at start (${file::...}), not
+            # through env, so the values never show in the pod spec
+            - name: DT_DATASOURCE_USERNAME
+              value: "${file::/etc/dt/secrets/db/username}"
+            - name: DT_DATASOURCE_PASSWORD
+              value: "${file::/etc/dt/secrets/db/password}"
+            # default 30 / 15 connections; a lab needs far fewer
+            - name: DT_DATASOURCE_POOL_MAX_SIZE
+              value: "10"
+            - name: DT_DATASOURCE_POOL_MIN_IDLE
+              value: "2"
+            - name: DT_FILE_STORAGE_PROVIDER
+              value: local
+            - name: DT_FILE_STORAGE_LOCAL_DIRECTORY
+              value: /data/storage
+            # the UI is reached through a port-forward (scripts/ui.sh) and
+            # calls the API on its own forward
+            - name: DT_CORS_ALLOWED_ORIGINS
+              value: "http://localhost:8085"
+            - name: DT_MANAGEMENT_PORT
+              value: "9000"
+          ports:
+            - { name: web, containerPort: 8080 }
+            - { name: management, containerPort: 9000 }
+          # the first start runs the schema migrations: up to 30 minutes
+          startupProbe:
+            httpGet: { path: /health/started, port: management }
+            initialDelaySeconds: 10
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 60
+          livenessProbe:
+            httpGet: { path: /health/live, port: management }
+            periodSeconds: 15
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet: { path: /health/ready, port: management }
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          resources:
+            requests: { cpu: 100m, memory: 768Mi }
+            limits: { memory: 1536Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: ["ALL"] }
+          volumeMounts:
+            # HOME and the data directory (secret-management key, file
+            # storage); the JVM's temp files in /tmp
+            - { name: data, mountPath: /data }
+            - { name: tmp, mountPath: /tmp }
+            - { name: db, mountPath: /etc/dt/secrets/db, readOnly: true }
+      volumes:
+        - name: data
+          persistentVolumeClaim: { claimName: apiserver-data }
+        - name: tmp
+          emptyDir: { sizeLimit: 512Mi }
+        - name: db
+          secret:
+            secretName: dtrack-pg-app
+            items:
+              - { key: username, path: username }
+              - { key: password, path: password }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: apiserver
+  labels: { app.kubernetes.io/name: dependency-track-apiserver }
+spec:
+  selector: { app.kubernetes.io/name: dependency-track-apiserver }
+  ports:
+    - { name: web, port: 8080, targetPort: web }

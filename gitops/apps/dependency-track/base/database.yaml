@@ -1,0 +1,35 @@
+# Dependency-Track's database. v5 supports PostgreSQL only (14 or newer; H2
+# was dropped). One CloudNativePG instance: a lab store of SBOMs and mirrored
+# vulnerability data, all of it re-creatable (re-upload the SBOMs, re-mirror
+# the sources), so no standbys and no backups.
+#
+# The operator creates the owner's login as the Secret dtrack-pg-app (keys
+# username, password); nothing secret is in git.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: dtrack-pg
+  annotations:
+    argocd.argoproj.io/sync-options: SkipDryRunOnMissingResource=true
+spec:
+  instances: 1
+  # the image the slashing database runs, already on the nodes. Signed by the
+  # CloudNativePG project (cosign keyless, identity
+  # https://github.com/cloudnative-pg/postgres-containers/...), checked with
+  # cosign 3.1.6 before it was pinned here.
+  imageName: ghcr.io/cloudnative-pg/postgresql:17.11@sha256:70664ebcfa1100361b5bdc28bbf06fdbe08db2dc4ad7bd14de33c5e05fe8ea8e
+  priorityClassName: lab-tools
+  bootstrap:
+    initdb:
+      database: dtrack
+      owner: dtrack
+  postgresql:
+    parameters:
+      # the api server's pool is capped at 10 (apiserver.yaml)
+      max_connections: "40"
+      shared_buffers: 96MB
+  storage:
+    size: 4Gi
+  resources:
+    requests: { cpu: 50m, memory: 192Mi }
+    limits: { memory: 512Mi }
