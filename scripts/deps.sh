@@ -146,11 +146,12 @@ tf=$(terraform_bin)
 "$tf" version | head -1
 export TF_PLUGIN_CACHE_DIR=$PWD/.local/tools/terraform-plugin-cache
 mkdir -p "$TF_PLUGIN_CACHE_DIR"
-for lock in $(find envs -name .terraform.lock.hcl | sort); do
+# -prune .terraform: downloaded modules (gitignored) are not ours to check
+for lock in $(find envs -name .terraform -prune -o -name .terraform.lock.hcl -print | sort); do
   tf_check "$(dirname "$lock")" || failed="$failed $(dirname "$lock")"
 done
 # every env with Terraform code has a lockfile
-for d in $(find envs -name '*.tf' -exec dirname {} \; | sort -u); do
+for d in $(find envs -name .terraform -prune -o -name '*.tf' -exec dirname {} \; | sort -u); do
   [ -f "$d/.terraform.lock.hcl" ] || { echo "$d: no .terraform.lock.hcl"; failed="$failed $d"; }
 done
 

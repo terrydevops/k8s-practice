@@ -322,37 +322,32 @@ and a CycloneDX attestation from this repo's `release.yml` on a `v*` tag
 The manifests still run the scripts from ConfigMaps on `node`: they switch to
 the GHCR digests after the first release (see the plan, phase 2 status).
 
-### Recommended repository settings (not applied by this repo)
+### Repository settings (not applied by this repo)
 
-The checks above only protect `main` if GitHub makes them mandatory. Set by
-hand in the repository settings:
+The checks above only protect `main` if GitHub makes them mandatory. These
+are set by hand in the repository settings; the state below was read back
+through the API on 2026-12-14.
 
-- Branch protection (or a ruleset) on `main`: pull request required, at
-  least one approving review, **review from Code Owners** required
-  (`.github/CODEOWNERS` covers CI, policy, scripts, fixtures, accepted
-  findings, lockfiles and the ArgoCD projects), stale approvals dismissed on
-  new commits, no force pushes or deletion, admins included.
-- **Required status checks**: every job in `ci.yml` (manifests, policy,
-  workflows, dependencies, gitleaks, trivy), branch up to date before merge.
-- Actions: allow only actions pinned to a full commit SHA ("Require actions
-  to be pinned to a full-length commit SHA"), and only from GitHub, verified
-  creators and an explicit list.
-- Workflow permissions: default `GITHUB_TOKEN` **read-only**; Actions may not
-  create or approve pull requests.
-- Fork pull requests: require approval before workflows run for outside
-  contributors.
-- No workflow uses `pull_request_target` or `workflow_run` with PR code (zizmor
-  fails on it); keep it that way.
-- Dependabot alerts and security updates on; secret scanning with push
-  protection on.
-- Environment `release` (used by `release.yml`): a required reviewer
-  (with one maintainer, "prevent self-review" must stay off, or the tag
-  pusher cannot approve their own release), deployment limited to
-  tags matching `v*.*.*` (no branches), no environment secrets (signing is
-  keyless). Tags `v*` creatable by admins only (ruleset).
-- After the first release: GHCR packages `duty-exporter`, `rpc-prober`,
-  `rpc-health-sidecar` public (or the cluster given pull credentials), and
-  linked to this repository.
+| Setting | State |
+|---|---|
+| Ruleset on `main`: pull request required, squash only, signed commits, no force pushes or deletion, no bypass | set |
+| Required status checks: every job in `ci.yml` (manifests, policy, workflows, dependencies, gitleaks, trivy) | set |
+| Stale approvals dismissed on new commits | set |
+| Approving review and **review from Code Owners** required | **not set**: one maintainer, who cannot approve their own PR. Turn on (1 review, code owners) as soon as there is a second maintainer; `.github/CODEOWNERS` is ready |
+| Actions must be pinned to a full commit SHA | set |
+| Default `GITHUB_TOKEN` read-only; Actions may not create or approve pull requests | set |
+| Tags `v*`: create, update, delete by admins only (ruleset) | set |
+| Environment `release` (used by `release.yml`): required reviewer, admins cannot bypass, deployment only from tags `v*.*.*`, no environment secrets (signing is keyless). "Prevent self-review" stays off: with one maintainer the tag pusher must approve their own release | set |
+| Dependency graph, Dependabot alerts, Dependabot security updates | set |
+| Secret scanning and push protection | set |
+| CodeQL default setup (actions, JavaScript, Python) | set |
+| Secret scanning for non-provider patterns, validity checks | not available on this plan |
+| Fork pull requests: approval required before workflows run for outside contributors | GitHub default |
+
+Also: no workflow uses `pull_request_target` or `workflow_run` with PR code
+(zizmor fails on it); keep it that way. After the first release: GHCR
+packages `duty-exporter`, `rpc-prober`, `rpc-health-sidecar` public (or the
+cluster given pull credentials), and linked to this repository.
 
 ## Design choices
 
