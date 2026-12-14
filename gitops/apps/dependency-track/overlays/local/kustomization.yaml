@@ -1,0 +1,11 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - ../../base
+# The UI's settings. API_BASE_URL is the API server's port-forward in
+# scripts/ui.sh: the single-page app runs in the browser and calls it there.
+# Hashed name: a change rolls the frontend (subPath mounts never update in place).
+configMapGenerator:
+  - name: frontend-config
+    files:
+      - frontend/config.json

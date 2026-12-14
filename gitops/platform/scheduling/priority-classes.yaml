@@ -1,0 +1,17 @@
+# Scheduling priority for workloads that must give way to the devnet.
+#
+# The devnet pods (ethereum-*-app) set no priorityClassName, so they run at
+# priority 0. Tools that share the nodes with them (Dependency-Track) run
+# below it: the scheduler never preempts a devnet pod for them
+# (preemptionPolicy: Never), and when memory runs short the kubelet evicts
+# them first (it ranks pods that use more than they request by priority).
+# Keeping their memory requests below what they use, and giving them this
+# class, puts them first in line.
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: lab-tools
+value: -1000
+preemptionPolicy: Never
+globalDefault: false
+description: "Lab tools that yield to the devnet: never preempt, evicted first under memory pressure"

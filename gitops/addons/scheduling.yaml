@@ -1,0 +1,17 @@
+# Cluster-wide scheduling objects (PriorityClasses). Cluster-scoped, so they
+# live in the platform project: the apps project may create only Namespaces.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: scheduling
+  namespace: argocd
+spec:
+  project: platform
+  source:
+    repoURL: git://k8s-practice-git/k8s-practice.git
+    targetRevision: main
+    path: gitops/platform/scheduling
+  destination:
+    server: https://kubernetes.default.svc
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }

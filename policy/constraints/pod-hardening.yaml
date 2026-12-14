@@ -5,9 +5,10 @@ metadata:
 spec:
   enforcementAction: deny
   match:
-    # the app namespaces (<app>-<env>-app); platform namespaces run upstream
-    # Helm charts with their own needs (node-exporter uses hostNetwork)
-    namespaces: ["ethereum-*"]
+    # every app namespace (<app>-<env>-app, see gitops/bootstrap); platform
+    # namespaces run upstream Helm charts with their own needs (node-exporter
+    # uses hostNetwork)
+    namespaces: ["*-app"]
     kinds:
       - { apiGroups: [""], kinds: ["Pod"] }
       - { apiGroups: ["apps"], kinds: ["Deployment", "StatefulSet", "DaemonSet", "ReplicaSet"] }

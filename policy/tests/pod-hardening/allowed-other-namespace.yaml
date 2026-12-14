@@ -1,4 +1,4 @@
-# out of scope: the constraint matches ethereum-* namespaces only
+# out of scope: the constraint matches the app namespaces (*-app) only
 apiVersion: v1
 kind: Pod
 metadata: { name: system, namespace: kube-system }

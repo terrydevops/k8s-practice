@@ -1,0 +1,16 @@
+# any app namespace is in scope, not only the devnet's: a root container in
+# the Dependency-Track namespace fails too
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: other-app, namespace: dependency-track-local-app }
+spec:
+  selector:
+    matchLabels: { app: other-app }
+  template:
+    metadata:
+      labels: { app: other-app }
+    spec:
+      securityContext:
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - { name: app, image: busybox:1.37.0 }
