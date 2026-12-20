@@ -112,6 +112,12 @@ spec:
             existingSecret: grafana-admin
             userKey: admin-user
             passwordKey: admin-password
+          # the address it is opened at (scripts/ui.sh port-forwards 3002), so
+          # links Grafana builds (Explore, alerts, share, MCP deeplinks) work;
+          # the default would be localhost:3000
+          grafana.ini:
+            server:
+              root_url: http://localhost:3002/
           # Loki next to Prometheus; uid "loki" matches the eth-practice dashboards
           additionalDataSources:
             - name: Loki
